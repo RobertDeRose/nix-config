@@ -49,15 +49,15 @@
 │   ├── common/
 │   │   ├── default.nix        # Aggregator: imports all shared modules
 │   │   ├── core.nix           # CLI tools
-│   │   ├── shell.nix          # zsh + starship
+│   │   ├── shell.nix          # zsh (native prompt), bash Starship
 │   │   ├── git.nix            # git, gh
 │   │   ├── mise.nix           # mise configuration
 │   │   ├── helix.nix          # Helix editor
-│   │   ├── ghostty.nix        # Ghostty terminal (macOS)
-│   │   ├── zed.nix            # Zed editor (macOS)
 │   │   └── htop.nix           # htop config
-│   └── darwin/
-│       └── ssh.nix            # Bitwarden Desktop SSH agent config
+│   └── darwin/                # macOS-only modules
+│       ├── ghostty.nix        # Ghostty terminal
+│       ├── ssh.nix            # Bitwarden Desktop SSH agent config
+│       └── zed.nix            # Zed editor
 │
 ├── files/
 │   ├── scripts/

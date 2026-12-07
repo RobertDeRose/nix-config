@@ -41,18 +41,22 @@
   ];
 
   programs = {
+    # cat/less replacement (aliased in shell.nix, used as the git log pager)
+    bat.enable = true;
+
     # command-line fuzzy finder
     fzf = {
       enable = true;
       enableZshIntegration = true;
     };
 
-    # modern replacement for 'ls'
+    # modern replacement for 'ls'. The `ls`/`ll`/`la`/`lla` names come from
+    # the `ls` wrapper in shell.nix, so Home Manager's eza aliases stay off.
     eza = {
       enable = true;
       git = true;
       icons = "auto";
-      enableZshIntegration = true;
+      enableZshIntegration = false;
     };
   };
 
@@ -63,8 +67,18 @@
     GIT_SEQUENCE_EDITOR = "hx";
   };
 
-  # Personal scripts — symlinked to ~/.local/bin/
   home.file = {
+    # Global Claude Code instructions. Only this file is managed: Claude Code
+    # and Orca rewrite ~/.claude/settings.json, so it stays unmanaged.
+    ".claude/CLAUDE.md".source = ../../dotfiles/claude/CLAUDE.md;
+
+    ".hushlogin".text = "";
+    ".sqliterc".text = ''
+      .mode column
+      .header on
+    '';
+
+    # Personal scripts — symlinked to ~/.local/bin/
     ".local/bin/bw-lock" = {
       source = ../../files/scripts/bw-lock;
       executable = true;

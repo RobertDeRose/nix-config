@@ -93,8 +93,6 @@ in
   # Common system packages
   # ------------------------------------------------------------------ #
   environment.systemPackages = with pkgs; [
-    bat
-    eza
     gitMinimal
     curl
     wget

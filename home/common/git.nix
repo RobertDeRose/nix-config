@@ -1,6 +1,7 @@
 # home/common/git.nix
 # Cross-platform git configuration.
 {
+  config,
   lib,
   pkgs,
   username,
@@ -89,4 +90,14 @@
     enable = true;
     gitCredentialHelper.enable = true;
   };
+
+  # Let gh create a writable config so `gh auth login` can update it.
+  xdg.configFile."gh/config.yml".enable = false;
+  # Home Manager cleans up the previous generation's link in linkGeneration.
+  home.activation.ghConfig = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
+    ghConfigDir=${lib.escapeShellArg "${config.xdg.configHome}/gh"}
+    if [[ ! -e "$ghConfigDir/config.yml" && ! -L "$ghConfigDir/config.yml" ]]; then
+      run env GH_CONFIG_DIR="$ghConfigDir" ${lib.getExe config.programs.gh.package} config set git_protocol ssh
+    fi
+  '';
 }

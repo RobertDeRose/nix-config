@@ -7,10 +7,9 @@ All tasks are defined in `mise.toml` and are safest to run as
 
 | Task | Description |
 |------|-------------|
-| `nix:init` | Full bootstrap pipeline (install nix, add host, activate) |
+| `nix:init` | Full bootstrap pipeline (`install-nix`, then `add-host`, then `activate`) |
 | `add-host` | Scaffold a host from template, branch, and commit |
 | `install-nix` | Install upstream Nix if missing (hidden) |
-| `github-auth` | Authenticate with GitHub CLI (hidden) |
 | `activate` | Activate a host config, eval-only in CI (hidden) |
 
 ## Day-to-Day
@@ -34,7 +33,7 @@ All tasks are defined in `mise.toml` and are safest to run as
 | `nix:gc` | Garbage-collect unused store entries across the machine |
 | `nix:gcroot` | List auto GC roots |
 | `nix:fmt` | Format all `.nix` files with the configured formatter |
-| `nix:trust` | Add current user to Nix trusted-users |
+| `nix:trust` | Repair: add current user to Nix trusted-users (not part of `nix:init`) |
 | `nix:uninstall` | Fully uninstall Nix from the system |
 
 ## Apple Container Tests (macOS only)
@@ -52,5 +51,6 @@ All tasks are defined in `mise.toml` and are safest to run as
 | `docs:build` | Build the mdBook documentation site |
 | `docs:serve` | Serve docs locally with hot-reload |
 
-Hidden helper tasks also exist for bootstrap flow: `install-nix`,
-`github-auth`, `add-host`, and `activate`.
+Hidden helper tasks also exist for bootstrap flow: `install-nix`, `add-host`,
+`activate`, and `hm-user` (validates the Linux Home Manager account against the
+host's `user.nix`; used by `activate` and `nix:switch`).

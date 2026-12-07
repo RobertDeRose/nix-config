@@ -7,9 +7,9 @@ configured editors and terminals. The prompts use their own palettes.
 
 | Tool | Config File | Theme Setting |
 |------|------------|---------------|
-| Ghostty | `home/common/ghostty.nix` | `theme = "Ayu Mirage"` |
+| Ghostty | `home/darwin/ghostty.nix` | `theme = "Ayu Mirage"` |
 | Helix | `home/common/helix.nix` | `theme = "ayu_mirage"` |
-| Zed | `home/common/zed.nix` | `theme.dark = "Ayu Mirage"` |
+| Zed | `home/darwin/zed.nix` | `theme.dark = "Ayu Mirage"` |
 | bat | via shell alias | Inherits terminal colors |
 
 ## Fonts
@@ -26,9 +26,9 @@ servers are headless and do not use GUI fonts):
 
 To switch to a different color scheme:
 
-1. Update `home/common/ghostty.nix` -- change `theme`
+1. Update `home/darwin/ghostty.nix` -- change `theme`
 2. Update `home/common/helix.nix` -- change `theme`
-3. Update `home/common/zed.nix` -- change the theme names in `userSettings.theme`
+3. Update `home/darwin/zed.nix` -- change the theme names in `userSettings.theme`
 
 Then apply with `mise run nix:switch`.
 

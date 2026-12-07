@@ -81,28 +81,6 @@ fi
 echo "Nix $(nix --version) is ready."
 '''
 
-[tasks.github-auth]
-description = "Ensure gh CLI is installed and authenticated"
-hide = true
-quiet = true
-run = '''
-#!/usr/bin/env bash
-set -euo pipefail
-
-# Install gh if not yet available
-mise install gh
-
-# Check if already authenticated
-if mise x gh -- gh auth status &>/dev/null; then
-  echo "GitHub CLI is already authenticated."
-  exit 0
-fi
-
-echo "==> GitHub CLI is not authenticated."
-echo "    Running 'gh auth login' — follow the prompts to authenticate."
-mise x gh -- gh auth login
-'''
-
 [tasks.add-host]
 description = "Scaffold a new host from templates, branch, and commit"
 hide = true
@@ -127,7 +105,7 @@ run = '''
 set -euo pipefail
 
 HOSTNAME="${usage_hostname:-$(hostname -s)}"
-OS="${usage_os:-$(uname -s | tr '[A-Z]' '[a-z]')}"
+OS="${usage_os:-$(uname -s | tr '[:upper:]' '[:lower:]')}"
 ARCH="${usage_arch:-$(uname -m | sed 's/arm64/aarch64/')}"
 
 if [ "${OS}" != "darwin" ] && [ "${OS}" != "linux" ]; then
@@ -152,37 +130,17 @@ else
   HOST_DIR="systems/${SYSTEM}/${HOSTNAME}"
 fi
 
-# An existing, tracked host is left untouched: no branch switch, no prompts,
-# and no rewrite of its committed user.nix or other files.
-if [ -f "${HOST_DIR}/user.nix" ] && git ls-files --error-unmatch "${HOST_DIR}/user.nix" &>/dev/null; then
+# An existing, committed host is left untouched: no branch switch, no prompts,
+# and no rewrite of its user.nix or other files. A user.nix that is only staged
+# (e.g. a failed scaffold commit) falls through so the commit is retried.
+if git cat-file -e "HEAD:${HOST_DIR}/user.nix" 2>/dev/null; then
   echo "==> Host '${HOSTNAME}' already exists in ${HOST_DIR}; leaving it unchanged."
   exit 0
 fi
 
 # Generate and validate user metadata before writing scaffold files.
-USERNAME="${usage_user:-$(whoami)}"
 FULLNAME="${usage_fullname:-$(git config user.name 2>/dev/null || echo "")}"
 EMAIL="${usage_email:-$(git config user.email 2>/dev/null || echo "")}"
-GITHUB="${usage_github:-$(git remote get-url origin 2>/dev/null | sed -n 's|.*github.com[:/]\([^/]*\)/.*|\1|p' || echo "")}"
-
-if [ "$USERNAME" = "root" ]; then
-  echo "ERROR: Refusing to scaffold a host with reserved username 'root'." >&2
-  echo "       Pass --user <name> or run as the intended managed non-root user." >&2
-  exit 1
-fi
-
-# Linux account names must be lowercase POSIX names; macOS short names may
-# contain uppercase letters and dots (e.g. DeRoseR).
-if [ "${OS}" = "linux" ]; then
-  USERNAME_RE='^[a-z_][a-z0-9_-]*$'
-else
-  USERNAME_RE='^[A-Za-z_][A-Za-z0-9_.-]*$'
-fi
-if ! printf '%s' "$USERNAME" | grep -Eq "$USERNAME_RE"; then
-  echo "ERROR: Invalid username '$USERNAME' for ${OS} host scaffolding." >&2
-  echo "       Use --user with a valid ${OS} account name." >&2
-  exit 1
-fi
 
 valid_github_username() {
   printf '%s' "$1" | grep -Eq '^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?$'
@@ -193,7 +151,10 @@ ask() {
   local prompt="$1" reply
   while true; do
     printf "%s" "$prompt" >&2
-    read -r reply < /dev/tty
+    if ! read -r reply 2>/dev/null < /dev/tty; then
+      echo "ERROR: Cannot prompt for host metadata. Supply the missing add-host options." >&2
+      return 1
+    fi
     if [ -n "$reply" ]; then
       echo "$reply"
       return
@@ -201,8 +162,16 @@ ask() {
     echo "  This field is required. Please enter a value." >&2
   done
 }
-# A kept user.nix needs no identity, so only prompt when generating one.
-if [ ! -f "${HOST_DIR}/user.nix" ]; then
+# Identity is needed to generate user.nix, or to commit the scaffold when git
+# has no identity configured (fresh machine).
+NEEDS_USER_NIX=false
+[ -f "${HOST_DIR}/user.nix" ] || NEEDS_USER_NIX=true
+NEEDS_GIT_IDENTITY=false
+if [[ "${CI:-false}" != "true" ]] &&
+  ! { git -c user.useConfigOnly=true var GIT_AUTHOR_IDENT && git -c user.useConfigOnly=true var GIT_COMMITTER_IDENT; } &>/dev/null; then
+  NEEDS_GIT_IDENTITY=true
+fi
+if [ "$NEEDS_USER_NIX" = true ] || [ "$NEEDS_GIT_IDENTITY" = true ]; then
   if [ -z "$FULLNAME" ]; then
     if [[ "${CI:-false}" == "true" ]]; then
       FULLNAME="CI User"
@@ -217,6 +186,30 @@ if [ ! -f "${HOST_DIR}/user.nix" ]; then
       EMAIL="$(ask "Email: ")"
     fi
   fi
+fi
+if [ "$NEEDS_USER_NIX" = true ]; then
+  USERNAME="${usage_user:-$(whoami)}"
+  GITHUB="${usage_github:-$(git remote get-url origin 2>/dev/null | sed -n 's|.*github.com[:/]\([^/]*\)/.*|\1|p' || echo "")}"
+
+  if [ "$USERNAME" = "root" ]; then
+    echo "ERROR: Refusing to scaffold a host with reserved username 'root'." >&2
+    echo "       Pass --user <name> or run as the intended managed non-root user." >&2
+    exit 1
+  fi
+
+  # Linux account names must be lowercase POSIX names; macOS short names may
+  # contain uppercase letters and dots (e.g. DeRoseR).
+  if [ "$OS" = "linux" ]; then
+    USERNAME_RE='^[a-z_][a-z0-9_-]*$'
+  else
+    USERNAME_RE='^[A-Za-z_][A-Za-z0-9_.-]*$'
+  fi
+  if ! printf '%s' "$USERNAME" | grep -Eq "$USERNAME_RE"; then
+    echo "ERROR: Invalid username '$USERNAME' for ${OS} host scaffolding." >&2
+    echo "       Use --user with a valid ${OS} account name." >&2
+    exit 1
+  fi
+
   if [ -z "$GITHUB" ]; then
     if [[ "${CI:-false}" == "true" ]]; then
       GITHUB="ci"
@@ -288,7 +281,7 @@ git add "${HOST_DIR}"
 # Commit the new host files so the flake doesn't see a dirty tree.
 if [[ "${CI:-false}" != "true" ]] && ! git diff --cached --quiet -- "${HOST_DIR}"; then
   git_commit_args=(-m "feat: add host ${HOSTNAME} (${SYSTEM})" -- "${HOST_DIR}")
-  if git config user.name &>/dev/null && git config user.email &>/dev/null; then
+  if [ "$NEEDS_GIT_IDENTITY" = false ]; then
     git commit "${git_commit_args[@]}"
   else
     GIT_AUTHOR_NAME="$FULLNAME" \
@@ -310,6 +303,43 @@ Next steps — apply the configuration with:
 To push the host branch to origin:
   git push -u origin ${HOST_BRANCH}
 "
+'''
+
+[tasks.hm-user]
+description = "Validate and print the Linux Home Manager username and home directory"
+hide = true
+quiet = true
+raw = true
+usage = 'arg "<hostname>" help="Linux hostname"'
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+HOSTNAME="${usage_hostname:?Missing Linux hostname}"
+
+MANAGED_ACCOUNT="$(nix eval --accept-flake-config --extra-experimental-features "nix-command flakes" \
+  --raw "$REPO_ROOT#homeConfigurations.\"$HOSTNAME\".config.home" \
+  --apply 'home: builtins.concatStringsSep "\n" [ home.username home.homeDirectory ]')"
+MANAGED_USER="${MANAGED_ACCOUNT%%$'\n'*}"
+MANAGED_HOME="${MANAGED_ACCOUNT#*$'\n'}"
+
+ACTIVATE_USER="${HOME_MANAGER_USER:-$(id -un)}"
+if [ "$ACTIVATE_USER" != "$MANAGED_USER" ]; then
+  echo "ERROR: Host '$HOSTNAME' manages '$MANAGED_USER', but activation requested '$ACTIVATE_USER'." >&2
+  echo "       Run as '$MANAGED_USER' or set HOME_MANAGER_USER=$MANAGED_USER." >&2
+  exit 1
+fi
+
+if ! PASSWD_ENTRY="$(getent passwd "$ACTIVATE_USER")"; then
+  echo "ERROR: Home Manager account '$ACTIVATE_USER' does not exist on this system." >&2
+  exit 1
+fi
+IFS=: read -r _ _ _ _ _ ACCOUNT_HOME _ <<< "$PASSWD_ENTRY"
+if [ -z "$ACCOUNT_HOME" ] || [ "$ACCOUNT_HOME" != "$MANAGED_HOME" ]; then
+  echo "ERROR: Home Manager expects '$MANAGED_HOME' for '$ACTIVATE_USER', whose account home is '$ACCOUNT_HOME'." >&2
+  exit 1
+fi
+printf '%s\n' "$ACTIVATE_USER" "$ACCOUNT_HOME"
 '''
 
 [tasks.activate]
@@ -389,9 +419,10 @@ if [ "$(uname -s)" = "Darwin" ]; then
       sudo mv "$f" "$f.before-nix-darwin"
     fi
   done
-  # nix.custom.conf is created by nix:trust and is never managed by nix-darwin.
-  # Only move it aside on first-run; once nix-darwin owns the system it manages
-  # trusted-users and substituters via nix.settings.
+  # nix.custom.conf only exists if `nix:trust` was run by hand (install-nix
+  # already trusts the user); nix-darwin never manages it. Only move it aside
+  # on first run; after that nix-darwin manages trusted-users and substituters
+  # via nix.settings.
   if [ ! -e /run/current-system/darwin-version ] && [ -f /etc/nix/nix.custom.conf ]; then
     echo "==> Moving /etc/nix/nix.custom.conf aside for nix-darwin first-run..."
     sudo mv /etc/nix/nix.custom.conf /etc/nix/nix.custom.conf.before-nix-darwin
@@ -400,19 +431,19 @@ if [ "$(uname -s)" = "Darwin" ]; then
   echo "==> Activating configuration..."
   sudo "$REPO_ROOT/result/sw/bin/darwin-rebuild" switch --flake "$REPO_ROOT#${HOSTNAME}"
 else
+  # Fail before any activation if Home Manager would reject the account.
+  ACTIVATE_ACCOUNT="$(mise run hm-user "$HOSTNAME")"
+  ACTIVATE_USER="${ACTIVATE_ACCOUNT%%$'\\n'*}"
+  ACTIVATE_HOME="${ACTIVATE_ACCOUNT#*$'\\n'}"
+  ACTIVATE_GROUP="$(id -gn "$ACTIVATE_USER")"
   echo "==> Activating system configuration..."
   nix build "${NIX_FLAGS[@]}" --out-link "$REPO_ROOT/result" "$REPO_ROOT#system-manager"
   "$REPO_ROOT/result/bin/system-manager" switch --flake "$REPO_ROOT#${HOSTNAME}" --sudo
 
   echo "==> Activating home-manager configuration..."
   nix build "${NIX_FLAGS[@]}" "${HOME_TARGET[@]}" --out-link "$REPO_ROOT/.hm-result"
-  ACTIVATE_USER="${HOME_MANAGER_USER:-${USER:-$(whoami)}}"
-  ACTIVATE_HOME="$(getent passwd "$ACTIVATE_USER" | cut -d: -f6)"
   ACTIVATE_PATH="/nix/var/nix/profiles/default/bin:/run/current-system/sw/bin:$PATH"
-  if [ -z "$ACTIVATE_HOME" ]; then
-    ACTIVATE_HOME="/home/$ACTIVATE_USER"
-  fi
-  sudo install -d -m755 -o "$ACTIVATE_USER" -g "$(id -gn "$ACTIVATE_USER")" "/nix/var/nix/profiles/per-user/$ACTIVATE_USER"
+  sudo install -d -m755 -o "$ACTIVATE_USER" -g "$ACTIVATE_GROUP" "/nix/var/nix/profiles/per-user/$ACTIVATE_USER"
   if [ "$(id -un)" = "$ACTIVATE_USER" ]; then
     USER="$ACTIVATE_USER" HOME="$ACTIVATE_HOME" PATH="$ACTIVATE_PATH" HOME_MANAGER_BACKUP_EXT=hm_bak "$REPO_ROOT/.hm-result/activate"
   else
@@ -437,7 +468,7 @@ fi
 
 [tasks."nix:init"]
 description = "Full init for a new machine: install upstream Nix, then apply config"
-depends = ["nix:trust"]
+depends = ["install-nix"]
 quiet = true
 raw = true
 usage = '''
@@ -489,16 +520,16 @@ echo ""
 if [ "$(uname -s)" = "Darwin" ]; then
   sudo darwin-rebuild switch --flake "$REPO_ROOT#$HOST" "${REBUILD_FLAGS[@]}"
 else
+  # Fail before any activation if Home Manager would reject the account.
+  ACTIVATE_ACCOUNT="$(mise run hm-user "$HOST")"
+  ACTIVATE_USER="${ACTIVATE_ACCOUNT%%$'\n'*}"
+  ACTIVATE_HOME="${ACTIVATE_ACCOUNT#*$'\n'}"
+  ACTIVATE_GROUP="$(id -gn "$ACTIVATE_USER")"
   nix build "${NIX_FLAGS[@]}" --out-link "$REPO_ROOT/result" "$REPO_ROOT#system-manager"
   "$REPO_ROOT/result/bin/system-manager" switch --flake "$REPO_ROOT#$HOST" --sudo
   nix build "${NIX_FLAGS[@]}" "$REPO_ROOT#homeConfigurations.$HOST.activationPackage" --out-link "$REPO_ROOT/.hm-result"
-  ACTIVATE_USER="${HOME_MANAGER_USER:-${USER:-$(whoami)}}"
-  ACTIVATE_HOME="$(getent passwd "$ACTIVATE_USER" | cut -d: -f6)"
   ACTIVATE_PATH="/nix/var/nix/profiles/default/bin:/run/current-system/sw/bin:$PATH"
-  if [ -z "$ACTIVATE_HOME" ]; then
-    ACTIVATE_HOME="/home/$ACTIVATE_USER"
-  fi
-  sudo install -d -m755 -o "$ACTIVATE_USER" -g "$(id -gn "$ACTIVATE_USER")" "/nix/var/nix/profiles/per-user/$ACTIVATE_USER"
+  sudo install -d -m755 -o "$ACTIVATE_USER" -g "$ACTIVATE_GROUP" "/nix/var/nix/profiles/per-user/$ACTIVATE_USER"
   if [ "$(id -un)" = "$ACTIVATE_USER" ]; then
     USER="$ACTIVATE_USER" HOME="$ACTIVATE_HOME" PATH="$ACTIVATE_PATH" HOME_MANAGER_BACKUP_EXT=hm_bak "$REPO_ROOT/.hm-result/activate"
   else
@@ -1131,7 +1162,15 @@ container run -d \
   "$IMAGE" >/dev/null
 
 echo "==> Running bootstrap validation from $BOOTSTRAP_URL..."
-container exec "$NAME" bash -lc "sudo -iu tester bash -lc 'git config --global user.name \"Container Test User\" && git config --global user.email \"tester@localhost\" && export HOME_MANAGER_USER=tester NIX_BUILD_CORES=1 CARGO_BUILD_JOBS=1 NIX_INSTALLER_NO_SANDBOX=true && curl -sSfL \"$BOOTSTRAP_URL\" | bash -s -- \"$HOSTNAME\"'"
+# shellcheck disable=SC2016 # Expand the arguments in the container.
+container exec "$NAME" sudo -H -u tester bash -lc '
+  set -euo pipefail
+  cd "$HOME"
+  git config --global user.name "Container Test User"
+  git config --global user.email "tester@localhost"
+  export HOME_MANAGER_USER=tester NIX_BUILD_CORES=1 CARGO_BUILD_JOBS=1 NIX_INSTALLER_NO_SANDBOX=true
+  curl --globoff -sSfL "$3" | REPO="$1" BRANCH="$2" bash -s -- "$4"
+' _ "$REPO" "$BRANCH" "$BOOTSTRAP_URL" "$HOSTNAME"
 
 echo ""
 echo "Bootstrap test completed in container '$NAME'."
@@ -1267,14 +1306,11 @@ set -euo pipefail
 
 cd docs
 
-if command -v mdbook &>/dev/null; then
-  mdbook build
-elif command -v nix &>/dev/null; then
-  nix develop --command mdbook build
-else
-  echo "Error: mdbook not found. Install via 'mise install' or 'cargo install mdbook'." >&2
+if ! command -v mdbook &>/dev/null; then
+  echo "Error: mdbook not found. Install it with 'mise install'." >&2
   exit 1
 fi
+mdbook build
 
 echo ""
 echo "Documentation built to book/"
@@ -1293,18 +1329,12 @@ PORT="${usage_port:-3000}"
 
 cd docs
 
-if command -v mdbook &>/dev/null; then
-  echo "Serving documentation at http://localhost:${PORT}"
-  echo "Press Ctrl+C to stop."
-  echo ""
-  mdbook serve --port "$PORT"
-elif command -v nix &>/dev/null; then
-  echo "Serving documentation at http://localhost:${PORT}"
-  echo "Press Ctrl+C to stop."
-  echo ""
-  nix develop --command mdbook serve --port "$PORT"
-else
-  echo "Error: mdbook not found. Install via 'mise install' or 'cargo install mdbook'." >&2
+if ! command -v mdbook &>/dev/null; then
+  echo "Error: mdbook not found. Install it with 'mise install'." >&2
   exit 1
 fi
+echo "Serving documentation at http://localhost:${PORT}"
+echo "Press Ctrl+C to stop."
+echo ""
+mdbook serve --port "$PORT"
 '''

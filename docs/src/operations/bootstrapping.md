@@ -17,11 +17,14 @@ Environment overrides:
 | Variable | Default | Purpose |
 |----------|---------|---------|
 | `REPO` | `RobertDeRose/nix-config` | GitHub repo to clone |
-| `BRANCH` | `main` | Branch to clone |
+| `BRANCH` | `main` | Branch to clone (an existing checkout must already be on it) |
 | `NIX_CONFIG_DIR` | `~/workspace/personal/nix-config` | Clone location |
 
-`REPO` and `BRANCH` are also detected from the curl URL when the one-liner is
-used.
+To bootstrap from a branch or fork, set them on the `bash` side of the pipe:
+
+```bash
+curl -sSfL https://raw.githubusercontent.com/RobertDeRose/nix-config/<branch>/bootstrap.sh | BRANCH=<branch> bash -s -- <hostname>
+```
 
 ## Before You Start (macOS)
 
@@ -39,8 +42,10 @@ used.
 ### macOS
 
 1. Installs **Xcode Command Line Tools** (if missing)
-2. Uses the current checkout if run from inside this repo; otherwise reuses or
-   clones the repo at `NIX_CONFIG_DIR`
+2. Uses the current checkout if its `origin` is `REPO` (https or ssh form);
+   otherwise reuses the checkout at `NIX_CONFIG_DIR` (stopping if its `origin`
+   is not `REPO`) or clones it there. It never switches branches: an explicit
+   `BRANCH` that differs from an existing checkout's branch stops bootstrap
 3. Installs **mise** and the `mise-nix` plugin (if missing), then runs
    `mise run nix:init <hostname>`
 4. Installs **upstream Nix** (if missing) with the official `nix-installer`
@@ -59,8 +64,11 @@ used.
 3. Installs **upstream Nix** (if missing) using the official `nix-installer`
 4. Creates `systems/<arch>-linux/<hostname>/` from the linux template (unless
    it is already committed). Linux usernames must be lowercase POSIX names
-5. Builds and activates **system-manager** configuration
-6. Builds and activates **home-manager** configuration
+5. Checks that the activating account (`HOME_MANAGER_USER`, default the
+   caller) is the host's `user.nix` username, and stops before any activation
+   if not
+6. Builds and activates **system-manager** configuration
+7. Builds and activates **home-manager** configuration
 
 ## After Bootstrap (macOS)
 
@@ -86,8 +94,8 @@ files aside (for example
 ## CI Mode
 
 Evaluate-only mode comes from `CI=true`, not from the hostname. With it set,
-`add-host` skips the branch, prompts, and commit, `nix:trust` is skipped, and
-`activate` only evaluates the configuration:
+`add-host` skips the branch, prompts, and commit, and `activate` only
+evaluates the configuration:
 
 ```bash
 CI=true ./bootstrap.sh ci-bootstrap

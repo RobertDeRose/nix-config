@@ -4,61 +4,17 @@
 #   ./bootstrap.sh [hostname]
 # or, for a one-liner from the web:
 #   sh -c 'curl -sSfL https://raw.githubusercontent.com/RobertDeRose/nix-config/main/bootstrap.sh | bash -s -- [hostname]'
-# To test a branch or fork before merging:
-#   sh -c 'curl -sSfL https://raw.githubusercontent.com/RobertDeRose/nix-config/fix/fresh-bootstrap/bootstrap.sh | bash -s -- [hostname]'
-#   sh -c 'curl -sSfL https://raw.githubusercontent.com/SomeoneElse/nix-config/main/bootstrap.sh | bash -s -- [hostname]'
-# The repo and branch are auto-detected from the curl URL visible in ps;
-# BRANCH and REPO env vars are still supported as overrides.
+# To test a branch or fork before merging, set BRANCH and/or REPO:
+#   curl -sSfL https://raw.githubusercontent.com/RobertDeRose/nix-config/<branch>/bootstrap.sh | BRANCH=<branch> bash -s -- [hostname]
+#   curl -sSfL https://raw.githubusercontent.com/<owner>/nix-config/main/bootstrap.sh | REPO=<owner>/nix-config bash -s -- [hostname]
 # NIX_CONFIG_DIR sets the clone location (default: ~/workspace/personal/nix-config).
 
 set -euo pipefail
 
-# ------------------------------------------------------------------ #
-# Auto-detect repo and branch from the parent sh -c + curl process
-# ------------------------------------------------------------------ #
-_detect_from_curl() {
-  # When invoked via sh -c 'curl URL | bash', the sh process stays alive
-  # and ps -ef shows the full command line including the URL.
-  local url
-  # shellcheck disable=SC2009 # we need the full command args, not just PIDs
-  url=$(ps -ef 2> /dev/null |
-    grep -F 'raw.githubusercontent.com' |
-    grep -F 'bootstrap.sh' |
-    grep -v grep |
-    head -n1 |
-    grep -oE 'https://raw\.githubusercontent\.com/[^[:space:]]+' |
-    head -n1) || true
-
-  # Strip shell quoting/trailing pipeline text and keep only the bootstrap URL.
-  url=$(printf '%s\n' "$url" | sed -E "s#(/bootstrap\.sh).*#\1#; s/[\"'[:space:]].*$//")
-
-  if [[ -n ${url:-} ]]; then
-    # URL: https://raw.githubusercontent.com/<owner>/<repo>/<branch>/bootstrap.sh
-    local path="${url#https://raw.githubusercontent.com/}"
-    local owner="${path%%/*}"
-    path="${path#*/}"
-    local repo="${path%%/*}"
-    path="${path#*/}"
-    local branch="${path%/bootstrap.sh}"
-
-    if [[ -n $owner && -n $repo && -n $branch ]]; then
-      echo "${owner}/${repo}" "$branch"
-    fi
-  fi
-}
-
 HOSTNAME="${1:-$(hostname -s)}"
-
-# Auto-detect repo/branch from curl URL, with env var overrides
-if [[ -z ${REPO:-} || -z ${BRANCH:-} ]]; then
-  IFS=' ' read -r -a _detected <<< "$(_detect_from_curl)" || true
-  REPO="${REPO:-${_detected[0]:-RobertDeRose/nix-config}}"
-  BRANCH="${BRANCH:-${_detected[1]:-main}}"
-  unset _detected
-else
-  REPO="${REPO:-RobertDeRose/nix-config}"
-  BRANCH="${BRANCH:-main}"
-fi
+BRANCH_OVERRIDE="${BRANCH:-}"
+REPO="${REPO:-RobertDeRose/nix-config}"
+BRANCH="${BRANCH:-main}"
 
 if [[ $REPO != "RobertDeRose/nix-config" || $BRANCH != "main" ]]; then
   echo "==> Using repo=$REPO branch=$BRANCH"
@@ -101,10 +57,33 @@ fi
 # ------------------------------------------------------------------ #
 # Ensure we're inside the nix-config repo
 # ------------------------------------------------------------------ #
+# Print the lowercased owner/name of a checkout's GitHub origin (https or ssh).
+origin_repo() {
+  local url prefix
+  url="$(git -C "$1" remote get-url origin 2> /dev/null)" || return 0
+  case "$url" in
+    https://github.com/*) prefix='https://github.com/' ;;
+    ssh://git@github.com/*) prefix='ssh://git@github.com/' ;;
+    git@github.com:*) prefix='git@github.com:' ;;
+    *) return 0 ;;
+  esac
+  url="${url#"$prefix"}"
+  url="${url%/}"
+  url="${url%.git}"
+  printf '%s' "$url" | tr '[:upper:]' '[:lower:]'
+}
+WANT_REPO="$(printf '%s' "$REPO" | tr '[:upper:]' '[:lower:]')"
+
 _repo_top="$(git rev-parse --show-toplevel 2> /dev/null || true)"
-if [[ -n $_repo_top && -f "$_repo_top/flake.nix" && -f "$_repo_top/bootstrap.sh" ]]; then
+if [[ -n $_repo_top && "$(origin_repo "$_repo_top")" == "$WANT_REPO" ]]; then
   cd "$_repo_top"
-elif [[ -d "$NIX_CONFIG_DIR/.git" ]]; then
+elif [[ -e "$NIX_CONFIG_DIR/.git" ]]; then
+  if ! _repo_prefix="$(git -C "$NIX_CONFIG_DIR" rev-parse --show-prefix 2> /dev/null)" ||
+    [[ -n $_repo_prefix || "$(origin_repo "$NIX_CONFIG_DIR")" != "$WANT_REPO" ]]; then
+    echo "ERROR: $NIX_CONFIG_DIR is not a checkout of $REPO (origin: $(git -C "$NIX_CONFIG_DIR" remote get-url origin 2> /dev/null || echo none))."
+    echo "       Set REPO to match it, or NIX_CONFIG_DIR to another location."
+    exit 1
+  fi
   echo "==> Using existing clone at $NIX_CONFIG_DIR"
   cd "$NIX_CONFIG_DIR"
 else
@@ -114,6 +93,15 @@ else
   cd "$NIX_CONFIG_DIR"
 fi
 unset _repo_top
+
+# Never switch branches in an existing checkout; refuse a conflicting override.
+if [[ -n $BRANCH_OVERRIDE ]]; then
+  if [[ "$(git symbolic-ref --quiet HEAD)" != "refs/heads/$BRANCH_OVERRIDE" ]]; then
+    echo "ERROR: $PWD is not on the requested branch '$BRANCH_OVERRIDE'."
+    echo "       Check out '$BRANCH_OVERRIDE' there first, or unset BRANCH."
+    exit 1
+  fi
+fi
 
 export MISE_TRUSTED_CONFIG_PATHS="${PWD}"
 MISE_CEILING_PATHS="$(dirname "$PWD")"

@@ -34,6 +34,15 @@ in
     autosuggestion.enable = true;
     syntaxHighlighting.enable = true;
     dotDir = config.home.homeDirectory;
+    history = {
+      size = 50000;
+      save = 50000;
+      # Keep one copy of each command: drop older duplicates when a command
+      # is reused, never write duplicates, and skip them when searching.
+      ignoreAllDups = true;
+      saveNoDups = true;
+      findNoDups = true;
+    };
     oh-my-zsh = {
       enable = true;
       # The pure-Zsh prompt below owns prompt rendering.
@@ -141,17 +150,41 @@ in
       # the custom `up N` helper and its one-level shorthand.
       alias ..='up 1'
 
-      # Default to Helix everywhere, but prefer Zed when inside Zed's terminal.
+      # `ls` is eza. Long listings sort oldest-to-newest by mtime, like
+      # `ls -ltr`. BSD -t/-r in short-option clusters become eza sort flags,
+      # since eza reads `-t` as `--time <FIELD>` (`ls -lt` is newest first).
+      unalias ls 2>/dev/null
+      ls() {
+        local arg long=0 bytime=0 rev=0 opts=1
+        local -a args defaults=(--icons=auto --git)
+        for arg in "$@"; do
+          [[ $arg == -- ]] && break
+          [[ $arg == --long ]] && long=1
+          [[ $arg == -[^-]* ]] || continue
+          [[ $arg == *l* ]] && long=1
+          [[ $arg == *t* ]] && bytime=1
+          [[ $arg == *r* ]] && rev=1
+        done
+        for arg in "$@"; do
+          if (( opts && bytime )) && [[ $arg == -[^-]* ]]; then
+            arg=''${arg//[tr]/}
+            [[ $arg == - ]] && continue
+          fi
+          [[ $arg == -- ]] && opts=0
+          args+=("$arg")
+        done
+        (( long || bytime )) && defaults+=(--sort=modified)
+        (( bytime && !rev )) && defaults+=(--reverse)
+        command eza "''${defaults[@]}" "''${args[@]}"
+      }
+
+      # Helix is the default (home.sessionVariables in core.nix); prefer Zed
+      # inside Zed's terminal.
       if [[ -n "''${ZED_TERM:-}" || -n "''${ZED_WORKTREE_ROOT:-}" ]]; then
         export EDITOR="zed --wait"
         export VISUAL="zed --wait"
         export GIT_EDITOR="zed --wait"
         export GIT_SEQUENCE_EDITOR="zed --wait"
-      else
-        export EDITOR="hx"
-        export VISUAL="hx"
-        export GIT_EDITOR="hx"
-        export GIT_SEQUENCE_EDITOR="hx"
       fi
 
       # Ghostty shell integration — manual source to handle cmux's non-standard
@@ -406,8 +439,10 @@ in
 
   home.shellAliases = {
     # ── Maison tool aliases ──────────────────────────────────────────
-    ls = "eza --icons=auto --git";
-    lla = "eza -la --icons=auto --git";
+    # `ls` itself is a function in initContent above.
+    ll = "ls -l";
+    la = "ls -a";
+    lla = "ls -la";
     lt = "eza --tree --icons=auto --git";
     less = "bat";
     cat = "bat";

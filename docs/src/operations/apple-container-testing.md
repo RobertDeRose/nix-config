@@ -18,7 +18,7 @@ configures a disposable `tester` account, and runs the pushed branch through
 the real bootstrap entrypoint:
 
 ```bash
-curl -sSfL https://raw.githubusercontent.com/<owner>/<repo>/<branch>/bootstrap.sh | bash -s -- <test-hostname>
+curl -sSfL https://raw.githubusercontent.com/<owner>/<repo>/<branch>/bootstrap.sh | BRANCH=<branch> REPO=<owner>/<repo> bash -s -- <test-hostname>
 ```
 
 Uncommitted changes and local commits that have not been pushed to `origin` are

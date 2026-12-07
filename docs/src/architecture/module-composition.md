@@ -32,14 +32,15 @@ modules/linux/system.nix       system-manager: SSH hardening, users, packages,
 ```
 home/common/default.nix        Aggregator -- imports all shared modules below
 home/common/core.nix           Cross-platform CLI tools and repo helper scripts
-home/common/shell.nix          zsh + starship prompt + aliases
-home/common/git.nix            git, gh, SSH signing, difftastic
+home/common/shell.nix          zsh (native prompt), bash Starship, aliases
+home/common/git.nix            git, gh, SSH signing, diff pager (hunk/difftastic)
 home/common/mise.nix           mise configuration, GitHub credentials, mise-managed CLI tools
 home/common/helix.nix          Helix editor + LSPs
 home/common/htop.nix           htop layout
 home/common/herdr.nix          Herdr terminal multiplexer
-home/common/ghostty.nix        Ghostty terminal (macOS only, imported by home/darwin.nix)
-home/common/zed.nix            Zed editor config (macOS only, imported by home/darwin.nix)
+home/darwin/ghostty.nix        Ghostty terminal (imported by home/darwin.nix)
+home/darwin/zed.nix            Zed editor config (imported by home/darwin.nix)
+home/darwin/ssh.nix            Bitwarden Desktop SSH agent
 ```
 
 `home/darwin.nix` and `home/linux.nix` are the platform entry points. They import

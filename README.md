@@ -92,18 +92,17 @@ or pushing. See [Bootstrapping](docs/src/operations/bootstrapping.md).
 │   ├── common/
 │   │   └── cache.nix          # Shared binary cache endpoints and trusted keys
 │   ├── darwin/
-│   │   ├── config.nix         # nix-darwin and Home Manager wiring
+│   │   ├── config.nix         # Nix daemon settings (caches, GC, trusted users)
 │   │   ├── system.nix         # macOS system settings (Dock, Finder, trackpad…)
-│   │   ├── apps.nix           # Homebrew casks, MAS apps, and system packages
-│   │   ├── fonts.nix          # macOS fonts
-│   │   └── homebrew-mas-fix.nix
+│   │   ├── apps.nix           # Homebrew brews, casks, and MAS apps
+│   │   └── fonts.nix          # macOS fonts
 │   └── linux/
 │       └── system.nix         # Shared system-manager config (SSH, users, packages…)
 │
 └── home/
     ├── darwin.nix             # macOS home-manager entry point
     ├── linux.nix              # Linux home-manager entry point
-    ├── darwin/                # macOS-specific HM modules
+    ├── darwin/                # macOS-only HM modules (Ghostty, Zed, Bitwarden SSH agent)
     └── common/
         ├── default.nix        # Imports all shared home modules
         ├── core.nix           # Cross-platform CLI tools
