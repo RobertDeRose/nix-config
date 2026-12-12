@@ -39,6 +39,27 @@ if [[ ${1:-} == --print-origin ]]; then
   exit 0
 fi
 
+# Keep this check self-contained for curl | bash. The mise tasks also use
+# it to validate the native platform or an explicit cross-platform target.
+OS="$(uname -s | tr '[:upper:]' '[:lower:]')"
+ARCH="$(uname -m)"
+if [[ ${1:-} == --print-platform ]]; then
+  OS="${2:-$OS}"
+  ARCH="${3:-$ARCH}"
+fi
+[[ $ARCH != arm64 ]] || ARCH=aarch64
+case "$ARCH-$OS" in
+  aarch64-darwin | aarch64-linux | x86_64-linux) ;;
+  *)
+    echo "ERROR: Unsupported platform '$ARCH-$OS'. Use aarch64-darwin, aarch64-linux or x86_64-linux." >&2
+    exit 1
+    ;;
+esac
+if [[ ${1:-} == --print-platform ]]; then
+  printf '%s\n' "$ARCH-$OS"
+  exit 0
+fi
+
 HOSTNAME="${1:-$(hostname -s)}"
 BRANCH_OVERRIDE="${BRANCH:-}"
 REPO="${REPO:-RobertDeRose/nix-config}"
@@ -54,7 +75,7 @@ NIX_CONFIG_DIR="${NIX_CONFIG_DIR:-$HOME/workspace/personal/nix-config}"
 # ------------------------------------------------------------------ #
 # macOS: install Xcode Command Line Tools if missing
 # ------------------------------------------------------------------ #
-if [[ "$(uname -s)" == "Darwin" ]] && ! xcode-select -p &> /dev/null; then
+if [[ $OS == darwin ]] && ! xcode-select -p &> /dev/null; then
   echo "==> Installing Xcode Command Line Tools..."
   touch /tmp/.com.apple.dt.CommandLineTools.installondemand.in-progress
 
@@ -75,7 +96,7 @@ fi
 # ------------------------------------------------------------------ #
 # Linux: install git if missing
 # ------------------------------------------------------------------ #
-if [[ "$(uname -s)" == "Linux" ]] && ! command -v git &> /dev/null; then
+if [[ $OS == linux ]] && ! command -v git &> /dev/null; then
   echo "==> Installing git..."
   command=("apt-get")
   [[ $(id -u) -ne 0 ]] && command=("sudo" "${command[@]}")

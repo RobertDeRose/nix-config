@@ -1,7 +1,8 @@
 # Bootstrapping
 
-The `bootstrap.sh` script handles everything needed to set up a fresh machine
-from zero to a fully configured system.
+Bootstrap supports Apple Silicon Macs and ARM64 or x86-64 Ubuntu hosts.
+It checks the platform before installing prerequisites or cloning the
+repository. Direct `mise run nix:init` calls check before installing Nix.
 
 ## One-Liner
 

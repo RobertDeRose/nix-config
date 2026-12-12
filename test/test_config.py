@@ -181,8 +181,40 @@ class ConfigTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("requested branch", result.stdout)
 
+    def test_bootstrap_checks_platform_before_setup(self):
+        self.stub("uname", 'case "$1" in -s) echo "$OS" ;; -m) echo "$ARCH" ;; esac')
+        self.stub("xcode-select", 'touch "$HOME/prerequisites"')
+        self.stub("git", "if [[ $1 == clone ]]; then exit 73; fi; exit 1")
+        script = ROOT / "bootstrap.sh"
+        for os_name, arch, supported in [
+            ("Darwin", "arm64", True),
+            ("Darwin", "x86_64", False),
+            ("Linux", "aarch64", True),
+            ("Linux", "x86_64", True),
+            ("Linux", "riscv64", False),
+        ]:
+            with self.subTest(os=os_name, arch=arch):
+                checkout = self.home / f"{arch}-{os_name}" / "repo"
+                setup = self.home / "prerequisites"
+                setup.unlink(missing_ok=True)
+                result = self.invoke(
+                    "bash",
+                    script,
+                    "example",
+                    check=False,
+                    OS=os_name,
+                    ARCH=arch,
+                    NIX_CONFIG_DIR=str(checkout),
+                )
+                self.assertEqual(result.returncode, 73 if supported else 1)
+                self.assertEqual(checkout.parent.exists(), supported)
+                self.assertEqual(setup.exists(), supported and os_name == "Darwin")
+                if not supported:
+                    self.assertIn("Unsupported platform", result.stderr)
+
     def test_host_platforms(self):
         self.invoke("git", "init", "-q")
+        shutil.copy(ROOT / "bootstrap.sh", self.home)
         shutil.copytree(ROOT / "templates", self.home / "templates")
         for os_name, arch, allowed in [
             ("darwin", "aarch64", True),
