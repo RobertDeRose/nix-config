@@ -406,13 +406,14 @@ case "$1" in
          [[ ! -e "$HOME/stopped" ]] || exit 0
          sleep 0.05
        done
+       touch "$HOME/expired"
        exit 1 ;;
   exec) test -f "$HOME/ready" ;;
-  stop) touch "$HOME/stopped" ;;
+  stop|delete) [[ "$CLEANUP" == ok ]] && touch "$HOME/stopped" ;;
 esac""",
         )
-        for status in (0, 7):
-            with self.subTest(status=status):
+        for status, cleanup in ((0, "ok"), (7, "ok"), (7, "fail")):
+            with self.subTest(status=status, cleanup=cleanup):
                 for name in ("ready", "stopped", "calls"):
                     (self.home / name).unlink(missing_ok=True)
                 result = self.invoke(
@@ -422,9 +423,14 @@ esac""",
                     "_",
                     ROOT / "test/with-container.sh",
                     RESULT=str(status),
+                    CLEANUP=cleanup,
                     check=False,
                 )
                 self.assertEqual(result.returncode, status, result.stderr)
                 calls = (self.home / "calls").read_text()
                 self.assertIn("run --rm --name nix-test-example-id", calls)
                 self.assertIn("stop nix-test-example-id", calls)
+                self.assertFalse((self.home / "expired").exists())
+                if cleanup == "fail":
+                    self.assertIn("delete --force nix-test-example-id", calls)
+                    self.assertIn("nix-test-example-id", result.stderr)

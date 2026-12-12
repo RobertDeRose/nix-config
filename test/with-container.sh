@@ -15,8 +15,31 @@ with_test_container() (
   shift
   name="nix-test-$(uuidgen | tr '[:upper:]' '[:lower:]')"
 
-  (
-    trap 'container stop "$name" >/dev/null 2>&1 || container delete --force "$name" >/dev/null 2>&1 || true' EXIT
+  trap 'container delete --force "$name" >/dev/null 2>&1 || true' EXIT
+  trap 'exit 130' INT TERM HUP
+
+  # Pass the client's PID through the pipe before exec. The right side owns
+  # the result because stopping systemd can give the client a signal status.
+  set +o pipefail
+  # shellcheck disable=SC2016 # The child shell supplies its own PID and arguments.
+  bash -c 'echo "$$"; exec container run "$@" >/dev/null' _ \
+    --rm --name "$name" --dns 1.1.1.1 --dns 8.8.8.8 "$@" local/nix-config-test-linux:24.04 | (
+    set -o pipefail
+    read -r client
+
+    # If both operations fail, systemd can keep the foreground client attached
+    # indefinitely. End only our client, then retry deletion in the outer trap.
+    # shellcheck disable=SC2329 # Invoked by the worker's EXIT trap.
+    stop_guest() {
+      container stop "$name" > /dev/null 2>&1 && return 0
+      container delete --force "$name" > /dev/null 2>&1 && return 0
+      echo "warning: failed to stop or delete $name. Check for a leftover guest." >&2
+      # The client might already have exited while we were waiting for readiness.
+      if [[ $(ps -ww -p "$client" -o command=) == *" run --rm --name $name "* ]]; then
+        kill -KILL "$client" 2> /dev/null || true
+      fi
+    }
+    trap stop_guest EXIT
     for _ in {1..60}; do
       if container exec "$name" true > /dev/null 2>&1; then
         "$scenario" "$name"
@@ -26,14 +49,5 @@ with_test_container() (
     done
     echo "Timed out waiting for $name" >&2
     exit 1
-  ) &
-  worker=$!
-  trap 'kill "$worker" 2>/dev/null || true; container delete --force "$name" >/dev/null 2>&1 || true' EXIT
-  trap 'exit 130' INT TERM HUP
-
-  # systemd may exit by signal after container stop. The worker reports the
-  # test result independently of that shutdown status.
-  container run --rm --name "$name" --dns 1.1.1.1 --dns 8.8.8.8 "$@" \
-    local/nix-config-test-linux:24.04 > /dev/null || true
-  wait "$worker"
+  )
 )

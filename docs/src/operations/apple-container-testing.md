@@ -6,6 +6,9 @@ and checkouts and require Nix. They do not start guests or activate systems.
 The end-to-end tasks require Apple Container on an Apple Silicon Mac. They
 build `test/Containerfile`, start a uniquely named Ubuntu guest with systemd
 in the foreground using `--rm`, and stop it when the test finishes or fails.
+If stopping and deleting the guest both fail, the task releases the attached
+client, retries deletion and preserves the test result. Check the guest name
+in the warning with `container list --all` to confirm cleanup.
 The Bash tasks use the installed CLI directly, independent of the interactive
 Zsh runtime selection.
 
