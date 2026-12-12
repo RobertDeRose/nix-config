@@ -45,15 +45,10 @@ jobs:
         run: |
           # nix flake check has known issues with easy-hosts readDir in the
           # nix store. Use targeted eval instead to validate each output.
-          set -x
+          set -exo pipefail
 
           # Verify flake metadata parses
           nix flake show --json | jq -r 'keys[]'
-
-          # Validate darwin configs evaluate (macOS)
-          if [[ "$(uname -s)" == "Darwin" ]]; then
-            nix eval --json '.#darwinConfigurations' --apply builtins.attrNames
-          fi
 
           # Validate linux configs evaluate (Linux)
           if [[ "$(uname -s)" == "Linux" ]]; then
@@ -62,15 +57,22 @@ jobs:
           fi
 
           # Validate formatter exists for this system
-          nix eval --raw '.#formatter' 2>/dev/null || true
+          system="$(nix eval --raw --impure --expr builtins.currentSystem)"
+          nix eval --raw ".#formatter.$system.drvPath"
+
+      - name: Test bootstrap and activation behavior
+        if: matrix.os == 'macos-latest'
+        run: bash test/run.sh
 
       - name: Build Darwin configurations (macOS only)
         if: matrix.os == 'macos-latest'
         run: |
-          for host in $(nix eval --json '.#darwinConfigurations' 2>/dev/null | jq -r 'keys[]' 2>/dev/null); do
+          hosts_json="$(nix eval --json '.#darwinConfigurations' --apply builtins.attrNames)"
+          hosts="$(jq -er 'if length > 0 then .[] else error("No Darwin hosts") end' <<< "$hosts_json")"
+          while IFS= read -r host; do
             echo "==> Building darwinConfigurations.$host"
             nix build ".#darwinConfigurations.$host.system" --no-link
-          done
+          done <<< "$hosts"
 
       - name: Build Linux system configurations (Linux only)
         if: startsWith(matrix.os, 'ubuntu')
@@ -119,6 +121,7 @@ jobs:
           - macos-latest
     env:
       GITHUB_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
 
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2

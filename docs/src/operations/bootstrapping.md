@@ -6,24 +6,30 @@ from zero to a fully configured system.
 ## One-Liner
 
 ```bash
-sh -c 'curl -sSfL https://raw.githubusercontent.com/RobertDeRose/nix-config/main/bootstrap.sh | bash -s -- <hostname>'
+curl -sSfL https://raw.githubusercontent.com/RobertDeRose/nix-config/main/bootstrap.sh | bash -s -- my-host
 ```
 
-`<hostname>` defaults to `hostname -s` when omitted. Pass it explicitly on a
-new Mac, because the factory hostname rarely matches the host directory.
+Replace `my-host` with the short hostname. If omitted, it defaults to
+`hostname -s`. On a new Mac the factory hostname rarely matches the desired
+host directory, so pass the name explicitly.
 
 Environment overrides:
 
 | Variable | Default | Purpose |
 |----------|---------|---------|
 | `REPO` | `RobertDeRose/nix-config` | GitHub repo to clone |
-| `BRANCH` | `main` | Branch to clone (an existing checkout must already be on it) |
+| `BRANCH` | `main` | Initial clone branch. Only an explicit override constrains an existing checkout. |
 | `NIX_CONFIG_DIR` | `~/workspace/personal/nix-config` | Clone location |
 
-To bootstrap from a branch or fork, set them on the `bash` side of the pipe:
+Use the same repository and revision for the download and the clone. For
+example, to use your fork from a local checkout or from the web, replace
+`example` and `my-host` below.
 
 ```bash
-curl -sSfL https://raw.githubusercontent.com/RobertDeRose/nix-config/<branch>/bootstrap.sh | BRANCH=<branch> bash -s -- <hostname>
+REPO=example/nix-config ./bootstrap.sh my-host
+
+curl -sSfL https://raw.githubusercontent.com/example/nix-config/main/bootstrap.sh |
+  REPO=example/nix-config BRANCH=main bash -s -- my-host
 ```
 
 ## Before You Start (macOS)
@@ -33,23 +39,23 @@ curl -sSfL https://raw.githubusercontent.com/RobertDeRose/nix-config/<branch>/bo
   Homebrew bundle step can fail.
 - **Pick the host directory.** `add-host` leaves an existing, committed host
   directory untouched. To replace a Mac with a new one that should share its
-  settings, copy `hosts/<arch>-darwin/<old>/` to `hosts/<arch>-darwin/<new>/`
-  and commit it before bootstrapping. A hostname with no directory gets the
-  bare darwin template.
+  settings, copy `hosts/<arch>-darwin/<old>/` to `hosts/<arch>-darwin/<new>/`,
+  update `user.nix` for the new account and commit it before bootstrapping.
+  A hostname with no directory gets the basic Darwin template.
 
 ## What It Does
 
 ### macOS
 
 1. Installs **Xcode Command Line Tools** (if missing)
-2. Uses the current checkout if its `origin` is `REPO` (https or ssh form);
-   otherwise reuses the checkout at `NIX_CONFIG_DIR` (stopping if its `origin`
-   is not `REPO`) or clones it there. It never switches branches: an explicit
-   `BRANCH` that differs from an existing checkout's branch stops bootstrap
+2. Uses the current checkout if its GitHub `origin` matches `REPO` over HTTPS
+   or SSH. Otherwise it looks in `NIX_CONFIG_DIR`, cloning there if needed.
+   A mismatched origin at that path or a conflicting explicit `BRANCH` stops
+   bootstrap before scaffolding
 3. Installs **mise** and the `mise-nix` plugin (if missing), then runs
    `mise run nix:init <hostname>`
 4. Installs **upstream Nix** (if missing) with the official `nix-installer`
-5. Runs `add-host`: if `hosts/<arch>-darwin/<hostname>/` is already committed,
+5. Runs `add-host`: if `hosts/aarch64-darwin/<hostname>/user.nix` is committed,
    it does nothing. Otherwise it switches to a `host/<hostname>` branch, copies
    the darwin template, writes `user.nix` (prompting for missing git identity),
    and commits the new host
@@ -64,9 +70,10 @@ curl -sSfL https://raw.githubusercontent.com/RobertDeRose/nix-config/<branch>/bo
 3. Installs **upstream Nix** (if missing) using the official `nix-installer`
 4. Creates `systems/<arch>-linux/<hostname>/` from the linux template (unless
    it is already committed). Linux usernames must be lowercase POSIX names
-5. Checks that the activating account (`HOME_MANAGER_USER`, default the
-   caller) is the host's `user.nix` username, and stops before any activation
-   if not
+5. Checks that the activating account (`HOME_MANAGER_USER`, defaulting to
+   the caller) already exists and matches the evaluated Home Manager username
+   and home directory. Both this task and `nix:switch` stop before switching
+   either configuration if these checks fail
 6. Builds and activates **system-manager** configuration
 7. Builds and activates **home-manager** configuration
 
@@ -93,14 +100,16 @@ files aside (for example
 
 ## CI Mode
 
-Evaluate-only mode comes from `CI=true`, not from the hostname. With it set,
-`add-host` skips the branch, prompts, and commit, and `activate` only
-evaluates the configuration:
+Set `CI=true` to select evaluation mode. Bootstrap can still install
+prerequisites and stage new host files. `add-host`
+skips the branch, prompts and commit. `activate` evaluates the configuration
+without building or switching it.
 
 ```bash
 CI=true ./bootstrap.sh ci-bootstrap
 ```
 
-GitHub Actions sets `CI=true` automatically. Without it, `./bootstrap.sh
-ci-bootstrap` scaffolds, commits, and activates a real `ci-bootstrap` host on
-the machine.
+GitHub Actions sets `CI=true` automatically. The validation job sets `REPO`
+to the workflow repository and requires the checked-out workspace, including
+when HEAD is detached. Omitting `CI=true` locally allows real commits and
+activation, even for a host called `ci-bootstrap`.

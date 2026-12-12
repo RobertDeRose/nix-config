@@ -15,29 +15,29 @@ host management. Tasks are managed with [mise](https://mise.jdx.dev).
 | Platform | System Config | User Config | Package Manager |
 |----------|--------------|-------------|-----------------|
 | macOS (Apple Silicon) | nix-darwin | home-manager | Homebrew + Nix |
-| macOS (Intel) | nix-darwin | home-manager | Homebrew + Nix |
-| Ubuntu Linux (headless) | system-manager | home-manager | Nix |
+| Ubuntu Linux (ARM64 or x86-64, headless) | system-manager | home-manager | Nix |
 
 ## Quick Start
 
 Bootstrap a fresh machine with a single command:
 
 ```bash
-sh -c 'curl -sSfL https://raw.githubusercontent.com/RobertDeRose/nix-config/main/bootstrap.sh | bash -s -- <hostname>'
+curl -sSfL https://raw.githubusercontent.com/RobertDeRose/nix-config/main/bootstrap.sh | bash -s -- my-host
 ```
 
 Or from a local clone:
 
 ```bash
-./bootstrap.sh <hostname>
+./bootstrap.sh my-host
 ```
 
-See [Bootstrapping](./operations/bootstrapping.md) for details.
+Replace `my-host` with the machine’s short hostname. For a fork, set
+`REPO=owner/repository` when invoking the script. See [Bootstrapping](./operations/bootstrapping.md) for details.
 
 ## Key Design Decisions
 
-- **No flake.nix editing to add hosts** -- drop a directory into `hosts/` and it's
-  auto-discovered.
+- **No flake.nix editing to add hosts** -- add a tracked directory under
+  `hosts/` for macOS or `systems/` for Linux.
 - **Shared modules, per-host overrides** -- global config in `modules/` and `home/`,
   host-specific additions in `hosts/<arch>-darwin/<hostname>/` or
   `systems/<arch>-linux/<hostname>/`.

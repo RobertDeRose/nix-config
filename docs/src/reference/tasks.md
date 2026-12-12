@@ -8,8 +8,9 @@ All tasks are defined in `mise.toml` and are safest to run as
 | Task | Description |
 |------|-------------|
 | `nix:init` | Full bootstrap pipeline (`install-nix`, then `add-host`, then `activate`) |
-| `add-host` | Scaffold a host from template, branch, and commit |
+| `add-host` | Create missing host files and commit outside CI (hidden) |
 | `install-nix` | Install upstream Nix if missing (hidden) |
+| `hm-user` | Validate the Linux account and home before a local switch (hidden) |
 | `activate` | Activate a host config, eval-only in CI (hidden) |
 
 ## Day-to-Day
@@ -50,7 +51,3 @@ All tasks are defined in `mise.toml` and are safest to run as
 |------|-------------|
 | `docs:build` | Build the mdBook documentation site |
 | `docs:serve` | Serve docs locally with hot-reload |
-
-Hidden helper tasks also exist for bootstrap flow: `install-nix`, `add-host`,
-`activate`, and `hm-user` (validates the Linux Home Manager account against the
-host's `user.nix`; used by `activate` and `nix:switch`).

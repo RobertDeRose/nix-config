@@ -33,7 +33,8 @@ Four substituters are configured to speed up builds:
 
 ## Garbage Collection
 
-Automatic weekly GC deletes store paths older than 7 days:
+On macOS, weekly GC prunes generations older than seven days and collects
+unreferenced store paths.
 
 ```nix
 nix.gc = {

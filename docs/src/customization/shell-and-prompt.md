@@ -13,12 +13,10 @@ Zsh is the default shell with Home Manager-managed Oh My Zsh and these plugins:
 - **zsh-autosuggestions** -- fish-like history suggestions
 - **zsh-syntax-highlighting** -- command syntax coloring
 
-The Oh My Zsh prompt theme is disabled because a native Zsh prompt owns the
-prompt. Home Manager owns mise, fzf, and worktrunk; those are intentionally not
-loaded again as Oh My Zsh plugins.
+Zsh renders its own prompt. Home Manager configures mise, fzf and
+Worktrunk separately from Oh My Zsh.
 
-It also restores a few interactive behaviors that changed after the move to
-Home Manager-managed zsh:
+Interactive bindings and local overrides include the following.
 
 - `Delete` performs forward delete instead of inserting `~`
 - `Up` and `Down` search history by the current typed prefix
@@ -32,8 +30,7 @@ configuration in place, use `cd .` (or open a new shell) to apply it.
 
 ## Prompt
 
-Zsh renders its prompt natively in `shell.nix`; only Git status runs an external
-process. The prompt shows:
+The native prompt in `shell.nix` includes these segments.
 
 | Segment | What it displays |
 |---------|-----------------|
@@ -44,8 +41,9 @@ process. The prompt shows:
 | Duration | Command execution time (if at least 0.5 seconds) |
 | Time | HH:MM format |
 
-[Starship](https://starship.rs) with the Maison theme
-(`dotfiles/starship/maison.toml`) drives the Bash prompt only.
+Home Manager installs [Starship](https://starship.rs) and the Maison theme.
+Bash startup files are user-managed. For a Starship prompt in interactive
+Bash, add `eval "$(starship init bash)"` to `~/.bashrc`.
 
 ## Aliases
 
@@ -57,7 +55,7 @@ Global aliases defined in `shell.nix`:
 | `cat`, `less` | `bat` | Syntax-highlighted pager |
 | `gst`, `gd`, `ga`, `gc`... | git shortcuts | Common git operations |
 | `up N` | shell function | Navigate up N directories |
-| `..` and `up N` | `up 1` / `cd ../../..` | Convenience directory navigation |
+| `..` | `up 1` | Move to the parent directory |
 
 Per-host aliases go in `hosts/<arch>-darwin/<hostname>/home.nix` or
 `systems/<arch>-linux/<hostname>/home.nix` -- see
@@ -65,11 +63,14 @@ Per-host aliases go in `hosts/<arch>-darwin/<hostname>/home.nix` or
 
 ## CLI Helpers
 
-Repo-managed helper scripts installed from `files/scripts/`:
+Home Manager installs the helpers from `files/scripts/`. The Bitwarden aliases
+apply their output to the current shell.
 
 | Script | Purpose |
 |--------|---------|
-| `rund` | Run a disposable Ubuntu container with the current directory mounted in |
+| `rund` | Run a disposable Ubuntu container with the current directory mounted |
+| `bw-unlock` | Zsh alias that unlocks the Bitwarden CLI vault for this shell |
+| `bw-lock` | Zsh alias that locks the CLI vault and clears its session |
 
 Shell functions defined in `shell.nix`:
 
@@ -82,17 +83,20 @@ Shell functions defined in `shell.nix`:
 which to use when the agent holds several. Set `LAB_SSH_PUBKEY` to a `.pub`
 file to use that instead.
 
-Packaged Git workflow tools installed via Home Manager:
+## Git Workflow Tools
 
-| Tool | Purpose |
-|------|---------|
-| `wt` | Worktrunk worktree management with shell integration |
-| `git trim` | Trim tracking branches merged or gone upstream |
-
-Git worktree management is now provided by Worktrunk via the `wt` command and
-its shell integration configured in `home/common/default.nix`.
+Use `git trim` to remove merged or obsolete tracking branches. Worktrunk
+provides `wt` and Zsh integration for managing worktrees. macOS uses the
+Homebrew executable and caches the generated Zsh integration until the
+binary changes. Linux uses the pinned Worktrunk flake package.
 
 ## Platform-Aware Behavior
+
+The macOS Zsh function in `home/darwin/container.zsh` adds the krun runtime
+to `container run` and `container create` if the plugin executable is present.
+An explicit `--runtime` wins. A missing plugin leaves the CLI default in
+effect. Use `command container` to bypass the function. Bash tasks and
+`rund` call the executable directly.
 
 - macOS adds `/opt/homebrew/bin` and `/opt/homebrew/sbin` to `$PATH`
 - `Esc Esc` uses the Oh My Zsh sudo widget
@@ -100,5 +104,4 @@ its shell integration configured in `home/common/default.nix`.
 - Ghostty shell integration is sourced manually (workaround for cmux)
 - The filtered Git grep helper is `ggrep` (Oh My Zsh owns `gg`)
 
-Home Manager must be the only manager of `~/.zshrc`; do not also map that file
-from Maison's mise dotfile configuration.
+Home Manager owns `~/.zshrc`. Keep it out of Maison’s mise dotfile mapping.

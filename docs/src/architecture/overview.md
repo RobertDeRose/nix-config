@@ -27,7 +27,8 @@ flake.nix
 ├── modules/darwin/        Nix daemon config, system defaults, Homebrew, fonts
 ├── modules/linux/         system-manager SSH, users, packages, Nix substituters
 ├── home/common/           Cross-platform: shell, git, editors, tools
-├── home/darwin.nix        macOS-specific entry point + SSH agent
+├── home/darwin.nix        macOS entry point
+├── home/darwin/           SSH, GUI tools, Apple Container and work settings
 ├── home/linux.nix         Linux-specific entry point
 ├── hosts/<arch>-darwin/   Per-host Darwin overrides
 └── systems/<arch>-linux/  Per-host Linux overrides

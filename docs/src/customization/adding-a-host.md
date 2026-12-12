@@ -12,11 +12,13 @@ mise run add-host <hostname> [os] [arch]
 ```
 
 - `os` accepts `darwin` or `linux` (defaults to current machine)
-- `arch` accepts `aarch64` or `x86_64` (defaults to current machine)
+- `arch` defaults to the current machine. macOS requires `aarch64`.
+  Linux accepts `aarch64` and `x86_64`. Specify both arguments for a different platform.
 
-This creates the host directory from the appropriate template, generates
-`user.nix` from git config (or interactive prompts), creates a feature branch
-`host/<hostname>`, and commits the new files so the flake can see them.
+The task leaves hosts with a committed `user.nix` untouched. For a new host,
+it collects identity details from Git settings or interactive prompts, switches
+to `host/<hostname>`, copies the template, writes `user.nix` and commits the
+new files. In CI it stages the files without switching branches or committing.
 
 ## Manual Way
 
@@ -50,7 +52,8 @@ Then create `systems/x86_64-linux/<hostname>/user.nix` the same way.
 
 ## Testing
 
-After creating the host directory:
+For a manual host, run `git add` on the new directory before evaluation. Flakes
+read tracked files. Commit the scaffold before bootstrapping on another machine.
 
 ```bash
 # macOS -- build without activating
@@ -63,24 +66,9 @@ nix build --accept-flake-config '.#systemConfigs."<hostname>"'
 nix build --accept-flake-config '.#homeConfigurations."<hostname>".activationPackage'
 ```
 
-Quote hostnames in flake attribute paths when they contain characters that are
-not valid unquoted Nix identifiers, such as hyphens.
-
 ## Activating
 
-On the target machine:
-
-```bash
-# macOS
-sudo darwin-rebuild switch --flake .
-
-# Linux
-sudo system-manager switch --flake .
-home-manager switch --flake '.#"<hostname>"'
-```
-
-Or use the mise tasks which handle platform detection:
-
-```bash
-mise run nix:switch
-```
+On a new machine, use [Bootstrap](../operations/bootstrapping.md). On an
+already configured machine whose short hostname matches the directory, run
+`mise run nix:switch`. On Linux the managed account must exist with its
+configured home directory before activation.

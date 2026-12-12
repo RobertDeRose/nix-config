@@ -14,13 +14,14 @@ hosts/
 └── aarch64-darwin/
     └── USMBDEROSER/        ← auto-discovered as darwinConfigurations.USMBDEROSER
         ├── default.nix     ← system config (required)
-        ├── user.nix        ← username + email (required)
-        └── home.nix        ← per-host HM overrides (optional)
+        └── user.nix        ← user identity (required)
 ```
 
-The `default.nix` must import `user.nix` and wire up `_module.args` and
-`home-manager.extraSpecialArgs` so the username is available throughout the config.
-See [Adding a Host](../customization/adding-a-host.md) for the full walkthrough.
+The template imports `darwinHost` with the host directory. The flake supplies
+the path to `modules/darwin/host.nix` through easy-hosts. This module loads
+`user.nix` for both system and Home Manager settings and imports `home.nix`
+when present. Both work Macs import `workMac` as well. This keeps shared
+modules outside the discovery tree.
 
 ## Linux Hosts (custom discovery)
 
@@ -30,8 +31,8 @@ Linux hosts use a similar directory convention under `systems/`:
 systems/
 ├── x86_64-linux/
 │   └── <hostname>/
-│       ├── system.nix      ← system-manager config
-│       ├── user.nix        ← username + email
+│       ├── system.nix      ← system-manager overrides (optional)
+│       ├── user.nix        ← user identity (required)
 │       └── home.nix        ← per-host HM overrides (optional)
 └── aarch64-linux/
     └── <hostname>/
@@ -42,14 +43,5 @@ easy-hosts assumes all `*-linux` directories are NixOS, but these are Ubuntu
 machines using system-manager. So `flake.nix` contains custom logic to scan
 `systems/` and generate `systemConfigs` + `homeConfigurations`.
 
-## Why Two Directories?
-
-The split between `hosts/` (Darwin) and `systems/` (Linux) exists because
-easy-hosts would try to create NixOS configurations for Linux directories
-under `hosts/`. Keeping them separate avoids this conflict.
-
-## Branch Strategy
-
-Host directories are typically developed on feature branches named
-`host/<hostname>` and merged to `main` once tested. This keeps `main` clean
-while allowing per-machine iteration.
+Hostnames must be unique across Linux architectures. The system and home
+outputs share the same required `user.nix`.

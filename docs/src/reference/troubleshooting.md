@@ -4,16 +4,10 @@
 
 ### `darwin-rebuild switch` fails on first run
 
-On a freshly bootstrapped machine, the first `darwin-rebuild switch` may fail
-with a conflict about `/etc/nix/nix.conf`. This happens because the Nix
-installer created the file and nix-darwin wants to manage it.
-
-**Fix**: Back up and remove the conflicting file, then retry:
-
-```bash
-sudo mv /etc/nix/nix.conf /etc/nix/nix.conf.bak
-sudo darwin-rebuild switch --flake .
-```
+The `activate` task moves the installer’s `/etc/nix/nix.conf` aside before
+the first switch. If nix-darwin reports other unexpected files in `/etc`,
+inspect the listed files and back up the ones you want nix-darwin to manage.
+Retry with `mise run activate <hostname>`.
 
 ### Font names don't match after update
 
@@ -29,45 +23,29 @@ Check the font name in your app's config and update it to the v3 name.
 
 ### Linux Builder won't start
 
-The builder is managed through the `hb` helper and a user bridge launch agent,
-not a single system launchd service. Start with the current builder summary:
+Check the builder and the Apple Container runtime. If either is unhealthy,
+run the repair command and test a build.
 
 ```bash
-hb status
+hb builder status
+hb doctor runtime
+hb builder repair
+hb builder test
 ```
 
-If the builder is unhealthy or the Apple container runtime is wedged, run the
-recovery path first:
+If the test fails, inspect the configuration and logs.
 
 ```bash
-hb repair
+hb builder inspect
+hb builder logs readiness
+hb builder logs boot
+hb builder logs idle
 ```
-
-If it still will not come up:
-
-1. Check if the bridge agent is registered:
-   ```bash
-   launchctl print gui/$(id -u)/org.nixos.hexbox-bridge | head -20
-     ```
-2. If the bridge agent shows "Could not find service", the launch agent is not
-   loaded. Run `mise run nix:switch` or
-   `sudo darwin-rebuild switch --flake .#$(hostname -s)`.
-3. If the bridge agent is loaded but readiness still fails, inspect the HexBox logs:
-   ```bash
-   hb logs readiness
-   hb logs bridge
-   hb logs boot
-   hb inspect
-     ```
 
 ### `nix build` doesn't use the Linux builder
 
-Nix prefers binary cache substitution over remote building. If the package
-is already cached, the builder is never contacted. Force remote building with:
-
-```bash
-nix build <derivation> --max-jobs 0
-```
+Nix can fetch cached outputs without contacting a builder. Use `hb builder test`
+to exercise the [Linux builder](../operations/linux-builder.md) directly.
 
 ### Bitwarden SSH agent not working
 

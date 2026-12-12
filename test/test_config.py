@@ -1,0 +1,371 @@
+"""Regression tests using disposable homes and local checkouts."""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import tomllib
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+TASKS = tomllib.loads((ROOT / "mise.toml").read_text())["tasks"]
+INCLUDE = "Include ~/.ssh/config.d/nix.conf"
+
+
+class ConfigTest(unittest.TestCase):
+    """Exercise real task bodies with a temporary home and stubbed system commands."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.home = Path(directory.name).resolve()
+        self.env = {
+            "HOME": str(self.home),
+            "PATH": f"{self.home}:{os.environ['PATH']}",
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "CI": "true",
+        }
+
+    def invoke(self, *args, check=True, **env):
+        """Run a command in the fixture and capture its output."""
+        return subprocess.run(
+            args,
+            cwd=self.home,
+            env=self.env | env,
+            check=check,
+            text=True,
+            capture_output=True,
+            timeout=15,
+        )
+
+    def stub(self, name, body):
+        """Put a Bash script ahead of the real command in the fixture's PATH."""
+        command = self.home / name
+        command.write_text("#!/bin/bash\nset -eu\n" + body + "\n")
+        command.chmod(0o755)
+
+    def test_toml_defaults(self):
+        target = self.home / "config.toml"
+        idle = "idle-shutdown-seconds"
+        prompt = "skip-shell-integration-prompt"
+        defaults = {"plugin": {"compose": {idle: 30}}, prompt: True}
+        inputs = [
+            "",
+            f"  {prompt} = false\n[plugin.compose] # keep\n  {idle} = 95\n",
+            f"[plugin.other]\n{idle} = 5\n{prompt} = false\n",
+            "[plugin.compose] # keep\nother = 5\n",
+            "plugin.compose.other = 5\n",
+            "plugin = { compose = { other = 5 } }\n",
+        ]
+        for content in inputs:
+            with self.subTest(content=content):
+                target.write_text(content)
+                target.chmod(0o640)
+                expected = tomllib.loads(content)
+                expected.setdefault(prompt, True)
+                expected.setdefault("plugin", {}).setdefault("compose", {}).setdefault(
+                    idle, 30
+                )
+                args = (
+                    sys.executable,
+                    ROOT / "home/activation/seed_toml.py",
+                    target,
+                    json.dumps(defaults),
+                )
+                self.invoke(*args)
+                first = target.read_text()
+                self.assertEqual(tomllib.loads(first), expected)
+                self.assertEqual(target.stat().st_mode & 0o777, 0o640)
+                if "# keep" in content:
+                    self.assertIn("# keep", first)
+                self.invoke(*args)
+                self.assertEqual(target.read_text(), first)
+
+    def test_invalid_toml_and_external_links_survive(self):
+        target = self.home / "config.toml"
+        target.write_text("bad = [")
+        update = ROOT / "home/activation/seed_toml.py"
+        result = self.invoke(sys.executable, update, target, '{"key":1}', check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(target.read_text(), "bad = [")
+        link = self.home / "external.toml"
+        link.symlink_to(target)
+        self.invoke(sys.executable, update, link, '{"key":1}')
+        self.assertTrue(link.is_symlink())
+        self.assertEqual(target.read_text(), "bad = [")
+
+    def test_ssh_include_is_global_and_unique(self):
+        target = self.home / ".ssh/config"
+        script = ROOT / "home/activation/ssh-include.sh"
+        self.invoke("bash", script)
+        self.assertEqual(target.read_text(), INCLUDE + "\n")
+        self.assertEqual(target.stat().st_mode & 0o777, 0o600)
+        target.write_text(
+            f"Host example\n  {INCLUDE}\nMatch all\n{INCLUDE}\n"
+            '  include "~/.ssh/config.d/nix.conf" # managed\n'
+        )
+        for _ in range(2):
+            self.invoke("bash", script)
+            self.assertEqual(
+                target.read_text(), f"{INCLUDE}\nHost example\nMatch all\n"
+            )
+
+    def test_ssh_leaves_external_files_alone(self):
+        target = self.home / ".ssh/config"
+        target.parent.mkdir()
+        other = self.home / "other"
+        target.symlink_to(other)
+        script = ROOT / "home/activation/ssh-include.sh"
+        self.invoke("bash", script)
+        self.assertFalse(other.exists())
+        other.write_text("Host example\n")
+        self.invoke("bash", script)
+        self.assertTrue(target.is_symlink())
+        self.assertEqual(other.read_text(), "Host example\n")
+
+    def test_origin_selection(self):
+        self.invoke("git", "init", "-q")
+        self.stub("xcode-select", "exit 0")
+        self.stub("mise", "if [[ $1 == plugin ]]; then echo nix; else pwd; fi")
+        script = ROOT / "bootstrap.sh"
+        for origin in (
+            "https://github.com/Fork/Config.git/",
+            "ssh://git@github.com/Fork/Config.git",
+            "git@github.com:Fork/Config",
+            "git@github.com:Fork/Config.git",
+        ):
+            self.invoke("git", "config", "remote.origin.url", origin)
+            result = self.invoke("bash", script, "--print-origin")
+            self.assertEqual(result.stdout, "fork/config")
+        self.invoke(
+            "git",
+            "-c",
+            "user.name=Tester",
+            "-c",
+            "user.email=tester@localhost",
+            "commit",
+            "--allow-empty",
+            "-qm",
+            "Fixture",
+        )
+        self.invoke("git", "checkout", "--detach", "-q")
+        self.env["GITHUB_WORKSPACE"] = str(self.home)
+        result = self.invoke("bash", script, "example", REPO="Fork/Config")
+        self.assertEqual(result.stdout.splitlines()[-1], str(self.home))
+        result = self.invoke(
+            "bash", script, "example", REPO="Wrong/Config", check=False
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("CI checkout", result.stderr)
+        result = self.invoke(
+            "bash",
+            script,
+            "example",
+            REPO="Fork/Config",
+            check=False,
+            GITHUB_WORKSPACE=str(self.home.parent),
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("CI checkout", result.stderr)
+        result = self.invoke(
+            "bash",
+            script,
+            "example",
+            REPO="Fork/Config",
+            BRANCH="main",
+            check=False,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("requested branch", result.stdout)
+
+    def test_host_platforms(self):
+        self.invoke("git", "init", "-q")
+        shutil.copytree(ROOT / "templates", self.home / "templates")
+        for os_name, arch, allowed in [
+            ("darwin", "aarch64", True),
+            ("darwin", "x86_64", False),
+            ("linux", "aarch64", True),
+            ("linux", "x86_64", True),
+            ("linux", "riscv64", False),
+        ]:
+            with self.subTest(os=os_name, arch=arch):
+                result = self.invoke(
+                    "bash",
+                    "-c",
+                    TASKS["add-host"]["run"],
+                    check=False,
+                    usage_hostname="sample",
+                    usage_os=os_name,
+                    usage_arch=arch,
+                    usage_user="tester",
+                    usage_github="tester",
+                )
+                folder = "hosts" if os_name == "darwin" else "systems"
+                target = self.home / folder / f"{arch}-{os_name}" / "sample"
+                self.assertEqual(result.returncode == 0, allowed, result.stderr)
+                self.assertEqual(target.exists(), allowed)
+
+    def test_account_checks_precede_switch(self):
+        self.invoke("git", "init", "-q")
+        self.stub("mise", TASKS["hm-user"]["run"])
+        self.stub(
+            "nix",
+            """if [[ $1 == eval ]]; then
+          printf 'tester\\n/home/tester'
+        else
+          touch "$HOME/built"
+          exit 42
+        fi""",
+        )
+        self.stub(
+            "getent",
+            '''[[ -n "$ACCOUNT" ]] || exit 2
+printf 'tester:x:1000:1000::%s:/bin/bash\\n' "$ACCOUNT"''',
+        )
+        self.stub("id", "echo tester")
+        self.stub("sudo", "exit 50")
+        for user, account in (
+            ("wrong", "/home/tester"),
+            ("tester", ""),
+            ("tester", "/other"),
+            ("tester", "/home/tester"),
+        ):
+            with self.subTest(user=user, account=account):
+                result = self.invoke(
+                    "bash",
+                    ROOT / "scripts/switch-linux.sh",
+                    "sample",
+                    check=False,
+                    usage_hostname="sample",
+                    HOME_MANAGER_USER=user,
+                    ACCOUNT=account,
+                )
+                valid = user == "tester" and account == "/home/tester"
+                self.assertEqual(result.returncode, 42 if valid else 1, result.stderr)
+                self.assertEqual((self.home / "built").exists(), valid)
+
+    def test_mac_switch_flags(self):
+        self.invoke("git", "init", "-q")
+        self.stub("uname", "echo Darwin")
+        self.stub("hostname", "echo sample")
+        self.stub("mise", "exit 1")
+        self.stub("sudo", 'printf "%s\\n" "$@"')
+        for debug, flags in [("false", []), ("true", ["--show-trace", "--verbose"])]:
+            with self.subTest(debug=debug):
+                result = self.invoke(
+                    "bash",
+                    "-c",
+                    TASKS["nix:switch"]["run"],
+                    usage_debug=debug,
+                )
+                self.assertEqual(
+                    result.stdout.strip().splitlines(),
+                    [
+                        "darwin-rebuild",
+                        "switch",
+                        "--flake",
+                        f"{self.home}#sample",
+                        *flags,
+                    ],
+                )
+
+    def test_linux_activation_uses_managed_home(self):
+        self.invoke("git", "init", "-q")
+        self.stub("mise", "printf 'tester\\n/home/tester\\n'")
+        self.stub("nix", 'echo "$*" >> "$HOME/builds"')
+        self.stub("id", 'echo "$CALLER"')
+        self.stub("sudo", 'if [[ $1 == -u ]]; then shift 2; exec "$@"; fi')
+        for name, body in [
+            ("result/bin/system-manager", 'echo "$1"'),
+            (".hm-result/activate", 'echo "$USER $HOME $HOME_MANAGER_BACKUP_EXT"'),
+        ]:
+            (self.home / name).parent.mkdir(parents=True)
+            self.stub(name, body)
+        for caller in ("tester", "admin"):
+            with self.subTest(caller=caller):
+                result = self.invoke(
+                    "bash",
+                    ROOT / "scripts/switch-linux.sh",
+                    "sample",
+                    "--verbose",
+                    CALLER=caller,
+                )
+                self.assertIn("switch", result.stdout.splitlines())
+                self.assertIn("tester /home/tester hm_bak", result.stdout.splitlines())
+                builds = (self.home / "builds").read_text().splitlines()
+                self.assertTrue(builds[-2].endswith("#system-manager"))
+                self.assertTrue(
+                    builds[-1].endswith("#homeConfigurations.sample.activationPackage")
+                )
+                self.assertTrue(all("--verbose" in call for call in builds))
+
+    def test_container_argument_boundaries(self):
+        self.stub("container", 'printf "%s\\n" "$@"')
+        self.env["HOMEBREW_PREFIX"] = str(self.home)
+        wrapper = ROOT / "home/darwin/container.zsh"
+        args = ("zsh", "-fc", 'source "$1"; shift; container "$@"', "_", wrapper)
+        self.assertEqual(self.invoke(*args, "run", "img").stdout, "run\nimg\n")
+        binary = (
+            self.home
+            / "opt/container/libexec/container-plugins/container-krun-runtime/bin/container-krun-runtime"
+        )
+        binary.parent.mkdir(parents=True)
+        binary.touch(mode=0o755)
+        for tokens, position in [
+            (["run", "img", "--runtime-info"], 1),
+            (["--debug", "run", "--rm", "img", "--runtime", "app"], 2),
+            (["create", "-e", "X=two words", "img"], 1),
+            (["run", "--name", "demo", "--runtime=apple", "img"], None),
+            (["create", "--runtime", "custom", "img"], None),
+            (["run", "-it", "-v", "/dir:/dir", "--runtime=apple", "img"], None),
+            (["run", "--label", "--runtime", "img", "--runtime"], 1),
+            (["run", "--", "img", "--runtime=app"], 1),
+            (["compose", "up"], None),
+        ]:
+            with self.subTest(tokens=tokens):
+                expected = tokens.copy()
+                if position:
+                    expected[position:position] = [
+                        "--runtime",
+                        "container-krun-runtime",
+                    ]
+                self.assertEqual(
+                    self.invoke(*args, *tokens).stdout.splitlines(), expected
+                )
+
+    def test_container_cleanup_and_status(self):
+        self.stub("uuidgen", "echo EXAMPLE-ID")
+        self.stub(
+            "container",
+            """echo "$*" >> "$HOME/calls"
+case "$1" in
+  run) touch "$HOME/ready"
+       for _ in {1..120}; do
+         [[ ! -e "$HOME/stopped" ]] || exit 0
+         sleep 0.05
+       done
+       exit 1 ;;
+  exec) test -f "$HOME/ready" ;;
+  stop) touch "$HOME/stopped" ;;
+esac""",
+        )
+        for status in (0, 7):
+            with self.subTest(status=status):
+                for name in ("ready", "stopped", "calls"):
+                    (self.home / name).unlink(missing_ok=True)
+                result = self.invoke(
+                    "bash",
+                    "-ec",
+                    'source "$1"; scenario() { return "$RESULT"; }; with_test_container scenario',
+                    "_",
+                    ROOT / "test/with-container.sh",
+                    RESULT=str(status),
+                    check=False,
+                )
+                self.assertEqual(result.returncode, status, result.stderr)
+                calls = (self.home / "calls").read_text()
+                self.assertIn("run --rm --name nix-test-example-id", calls)
+                self.assertIn("stop nix-test-example-id", calls)

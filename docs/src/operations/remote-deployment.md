@@ -23,7 +23,8 @@ remote machine.
 
 ## Prerequisites
 
-- The remote host must have Nix installed
+- The remote account needs root or sudo access. The task attempts to install
+  upstream Nix if the remote host lacks Nix or `nix-store`.
 - SSH access with key-based authentication
 - The local machine must be able to build `aarch64-linux` or `x86_64-linux`
   derivations (via the configured Linux builder or another remote builder)

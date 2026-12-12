@@ -4,7 +4,6 @@
   config,
   lib,
   pkgs,
-  username,
   useremail,
   fullname,
   ...
@@ -22,7 +21,10 @@
   home.file.".config/git/allowed_signers".text =
     "${useremail} ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMh0unYuO0QLZdrqlTx63N1NwoIpwt4BfGwQVkYbOikA";
 
-  programs.difftastic.git.enable = !pkgs.stdenv.hostPlatform.isDarwin;
+  programs.difftastic = {
+    enable = pkgs.stdenv.hostPlatform.isLinux;
+    git.enable = true;
+  };
 
   programs.git = {
     enable = true;

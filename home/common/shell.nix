@@ -22,9 +22,7 @@ let
   osLinux = nf ''\uF17C'';
   osMacos = nf ''\uF302'';
 
-  # nix-homebrew's managed prefix is stable on each supported macOS
-  # architecture, so shell startup does not need to invoke `brew` to find it.
-  homebrewPrefix = if pkgs.stdenv.hostPlatform.isAarch64 then "/opt/homebrew" else "/usr/local";
+  homebrewPrefix = "/opt/homebrew";
   promptOs = if pkgs.stdenv.hostPlatform.isDarwin then osMacos else osLinux;
 in
 {
@@ -323,6 +321,9 @@ in
         __prompt_command_started=$EPOCHREALTIME
       }
 
+      # Compute the Git segment without taking optional index locks.
+      # Globals:
+      #   REPLY: Formatted segment, empty outside a worktree.
       __prompt_git_status() {
         REPLY=""
         local status_output line branch oid xy
@@ -433,8 +434,8 @@ in
     "${config.home.homeDirectory}/.local/state/nix/profiles/profile/bin"
   ]
   ++ lib.optionals pkgs.stdenv.hostPlatform.isDarwin [
-    "/opt/homebrew/bin"
-    "/opt/homebrew/sbin"
+    "${homebrewPrefix}/bin"
+    "${homebrewPrefix}/sbin"
   ];
 
   home.shellAliases = {
@@ -450,16 +451,13 @@ in
     # assignment/unset command emitted by these Home Manager-managed helpers.
     "bw-unlock" = ''eval "$("$HOME/.local/bin/bw-unlock" --shell)"'';
     "bw-lock" = ''eval "$("$HOME/.local/bin/bw-lock" --shell)"'';
-  }
-  // lib.optionalAttrs pkgs.stdenv.hostPlatform.isDarwin {
-    # macOS-only aliases
   };
 
   programs.starship = {
     enable = true;
-    enableBashIntegration = true;
+    # Bash startup files are user-owned. The theme is available for manual use.
+    enableBashIntegration = false;
     enableZshIntegration = false;
-    # Starship drives Bash only; Zsh uses the native prompt above.
     settings = builtins.fromTOML (builtins.readFile ../../dotfiles/starship/maison.toml);
   };
 }

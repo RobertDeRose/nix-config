@@ -2,7 +2,6 @@
 # macOS home-manager entry point.
 # Imports shared config + macOS-specific modules.
 {
-  config,
   pkgs,
   lib,
   ...
@@ -10,6 +9,7 @@
 {
   imports = [
     ./common
+    ./darwin/container.nix
     ./darwin/ghostty.nix
     ./darwin/ssh.nix
     ./darwin/zed.nix
@@ -20,14 +20,7 @@
     # `brew --prefix` subprocess in every interactive shell.
     enableZshIntegration = lib.mkForce false;
     package = pkgs.writeShellScriptBin "worktrunk" ''
-      for wt in /opt/homebrew/opt/worktrunk/bin/wt /usr/local/opt/worktrunk/bin/wt; do
-        if [ -x "$wt" ]; then
-          exec "$wt" "$@"
-        fi
-      done
-
-      echo "worktrunk wrapper: Homebrew worktrunk not found" >&2
-      exit 127
+      exec /opt/homebrew/opt/worktrunk/bin/wt "$@"
     '';
   };
 
@@ -54,63 +47,9 @@
         eval "$(worktrunk config shell init zsh)"
       fi
     fi
-
-    # Apple's `container` has no default-runtime setting: run and create
-    # containers with krun unless --runtime is given.
-    container() {
-      if [[ ($1 == run || $1 == create) && " $* " != *" --runtime"* ]]; then
-        local subcommand=$1
-        shift
-        command container "$subcommand" --runtime container-krun-runtime "$@"
-      else
-        command container "$@"
-      fi
-    }
   '';
 
   fonts.fontconfig.enable = true;
-
-  # Apple Container: stop idle `container compose` projects after 30 s.
-  # `container system start` rewrites config.toml, so it can't be a read-only
-  # store link: add the setting to a writable file only if it's missing.
-  home.activation.containerConfig = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-    cfg="$HOME/.config/container/config.toml"
-    if [ -z "''${DRY_RUN:-}" ]; then
-      # A store link left from when Home Manager owned the file.
-      case "$(readlink "$cfg" 2>/dev/null)" in /nix/store/*) rm "$cfg" ;; esac
-      mkdir -p "$(dirname "$cfg")"
-      [ -e "$cfg" ] || touch "$cfg"
-      if ! grep -q '^idle-shutdown-seconds' "$cfg"; then
-        if grep -q '^\[plugin\.compose\]' "$cfg"; then
-          tmp="$(mktemp)"
-          awk '{ print } /^\[plugin\.compose\]$/ { print "idle-shutdown-seconds = 30" }' "$cfg" > "$tmp"
-          cat "$tmp" > "$cfg"
-          rm -f "$tmp"
-        else
-          printf '\n[plugin.compose]\nidle-shutdown-seconds = 30\n' >> "$cfg"
-        fi
-      fi
-    fi
-  '';
-
-  # Apple Container: launchd forgets the services `container system start`
-  # bootstraps on logout or reboot, so start them again at login. A second
-  # start is harmless: launchd rejects the duplicate bootstrap, which container
-  # ignores, and the health check passes.
-  launchd.agents.container-system-start = {
-    enable = true;
-    config = {
-      ProgramArguments = [
-        "/opt/homebrew/bin/container"
-        "system"
-        "start"
-        "--disable-kernel-install"
-      ];
-      RunAtLoad = true;
-      StandardOutPath = "${config.home.homeDirectory}/Library/Logs/container-system-start.log";
-      StandardErrorPath = "${config.home.homeDirectory}/Library/Logs/container-system-start.log";
-    };
-  };
 
   # Finder Quick Actions — right-click a folder to open in a terminal
   home.file = {

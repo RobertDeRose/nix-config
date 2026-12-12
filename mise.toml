@@ -92,7 +92,7 @@ arg "[hostname]" help="Hostname for the new machine" \
 arg "[os]" help="OS class (default: current machine)" {
   choices "darwin" "linux"
 }
-arg "[arch]" help="Architecture for the new machine (default: current machine)" long_help="Used to determine the host directory path. Inferred from the current machine if omitted." {
+arg "[arch]" help="Architecture (Darwin requires aarch64, Linux also supports x86_64)" long_help="Used to determine the host directory path. Inferred from the current machine if omitted." {
   choices "aarch64" "x86_64"
 }
 flag "--user <user>" help="Username for the host (default: current user)"
@@ -108,10 +108,15 @@ HOSTNAME="${usage_hostname:-$(hostname -s)}"
 OS="${usage_os:-$(uname -s | tr '[:upper:]' '[:lower:]')}"
 ARCH="${usage_arch:-$(uname -m | sed 's/arm64/aarch64/')}"
 
-if [ "${OS}" != "darwin" ] && [ "${OS}" != "linux" ]; then
-  echo "ERROR: invalid os '${OS}'. Expected 'darwin' or 'linux'."
-  exit 1
-fi
+SYSTEM="${ARCH}-${OS}"
+case "$SYSTEM" in
+  aarch64-darwin) HOST_DIR="hosts/$SYSTEM/$HOSTNAME" ;;
+  aarch64-linux|x86_64-linux) HOST_DIR="systems/$SYSTEM/$HOSTNAME" ;;
+  *)
+    echo "ERROR: Unsupported platform '$SYSTEM'. Use aarch64-darwin, aarch64-linux or x86_64-linux." >&2
+    exit 1
+    ;;
+esac
 
 if ! printf '%s' "$HOSTNAME" | grep -Eq '^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$'; then
   echo "ERROR: Invalid hostname '$HOSTNAME'." >&2
@@ -119,16 +124,7 @@ if ! printf '%s' "$HOSTNAME" | grep -Eq '^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0
   exit 1
 fi
 
-SYSTEM="${ARCH}-${OS}"
 HOST_BRANCH="host/${HOSTNAME}"
-
-# Darwin hosts live under hosts/ (managed by easy-hosts);
-# Linux hosts live under systems/ (managed by system-manager).
-if [ "${OS}" = "darwin" ]; then
-  HOST_DIR="hosts/${SYSTEM}/${HOSTNAME}"
-else
-  HOST_DIR="systems/${SYSTEM}/${HOSTNAME}"
-fi
 
 # An existing, committed host is left untouched: no branch switch, no prompts,
 # and no rewrite of its user.nix or other files. A user.nix that is only staged
@@ -146,7 +142,13 @@ valid_github_username() {
   printf '%s' "$1" | grep -Eq '^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?$'
 }
 
-# Prompt for any missing required fields (git may not be configured on a fresh machine)
+# Read a required field from the controlling terminal during piped bootstrap.
+# Arguments:
+#   $1: Prompt to display on stderr.
+# Outputs:
+#   Nonempty answer on stdout.
+# Returns:
+#   One if no interactive input is available.
 ask() {
   local prompt="$1" reply
   while true; do
@@ -156,7 +158,7 @@ ask() {
       return 1
     fi
     if [ -n "$reply" ]; then
-      echo "$reply"
+      printf '%s\n' "$reply"
       return
     fi
     echo "  This field is required. Please enter a value." >&2
@@ -431,24 +433,7 @@ if [ "$(uname -s)" = "Darwin" ]; then
   echo "==> Activating configuration..."
   sudo "$REPO_ROOT/result/sw/bin/darwin-rebuild" switch --flake "$REPO_ROOT#${HOSTNAME}"
 else
-  # Fail before any activation if Home Manager would reject the account.
-  ACTIVATE_ACCOUNT="$(mise run hm-user "$HOSTNAME")"
-  ACTIVATE_USER="${ACTIVATE_ACCOUNT%%$'\\n'*}"
-  ACTIVATE_HOME="${ACTIVATE_ACCOUNT#*$'\\n'}"
-  ACTIVATE_GROUP="$(id -gn "$ACTIVATE_USER")"
-  echo "==> Activating system configuration..."
-  nix build "${NIX_FLAGS[@]}" --out-link "$REPO_ROOT/result" "$REPO_ROOT#system-manager"
-  "$REPO_ROOT/result/bin/system-manager" switch --flake "$REPO_ROOT#${HOSTNAME}" --sudo
-
-  echo "==> Activating home-manager configuration..."
-  nix build "${NIX_FLAGS[@]}" "${HOME_TARGET[@]}" --out-link "$REPO_ROOT/.hm-result"
-  ACTIVATE_PATH="/nix/var/nix/profiles/default/bin:/run/current-system/sw/bin:$PATH"
-  sudo install -d -m755 -o "$ACTIVATE_USER" -g "$ACTIVATE_GROUP" "/nix/var/nix/profiles/per-user/$ACTIVATE_USER"
-  if [ "$(id -un)" = "$ACTIVATE_USER" ]; then
-    USER="$ACTIVATE_USER" HOME="$ACTIVATE_HOME" PATH="$ACTIVATE_PATH" HOME_MANAGER_BACKUP_EXT=hm_bak "$REPO_ROOT/.hm-result/activate"
-  else
-    sudo -u "$ACTIVATE_USER" env USER="$ACTIVATE_USER" HOME="$ACTIVATE_HOME" PATH="$ACTIVATE_PATH" HOME_MANAGER_BACKUP_EXT=hm_bak "$REPO_ROOT/.hm-result/activate"
-  fi
+  bash "$REPO_ROOT/scripts/switch-linux.sh" "$HOSTNAME" "${NIX_FLAGS[@]}"
 fi
 
 # Suggest pushing the host branch to origin after a successful activation.
@@ -472,7 +457,7 @@ depends = ["install-nix"]
 quiet = true
 raw = true
 usage = '''
-arg "<hostname>" help="Hostname to assign" long_help="The hostname used as the nix config identifier. Delegates to add-host to create the host directory, then installs upstream Nix and builds/activates the configuration. On Darwin, upstream Nix and Homebrew are managed during nix-darwin activation."
+arg "<hostname>" help="Hostname to assign" long_help="The hostname used as the nix config identifier. Installs upstream Nix, runs add-host, then builds and activates the configuration. On Darwin, upstream Nix and Homebrew are managed during nix-darwin activation."
 '''
 run = '''
 #!/usr/bin/env bash
@@ -510,7 +495,7 @@ fi
 
 # Use an array for optional flags
 NIX_FLAGS=(--accept-flake-config --extra-experimental-features "nix-command flakes")
-REBUILD_FLAGS=()
+REBUILD_FLAGS=(--flake "$REPO_ROOT#$HOST")
 if [[ "${usage_debug:-}" == "true" ]]; then
   NIX_FLAGS+=("--show-trace" "--verbose")
   REBUILD_FLAGS+=("--show-trace" "--verbose")
@@ -518,23 +503,9 @@ fi
 
 echo ""
 if [ "$(uname -s)" = "Darwin" ]; then
-  sudo darwin-rebuild switch --flake "$REPO_ROOT#$HOST" "${REBUILD_FLAGS[@]}"
+  sudo darwin-rebuild switch "${REBUILD_FLAGS[@]}"
 else
-  # Fail before any activation if Home Manager would reject the account.
-  ACTIVATE_ACCOUNT="$(mise run hm-user "$HOST")"
-  ACTIVATE_USER="${ACTIVATE_ACCOUNT%%$'\n'*}"
-  ACTIVATE_HOME="${ACTIVATE_ACCOUNT#*$'\n'}"
-  ACTIVATE_GROUP="$(id -gn "$ACTIVATE_USER")"
-  nix build "${NIX_FLAGS[@]}" --out-link "$REPO_ROOT/result" "$REPO_ROOT#system-manager"
-  "$REPO_ROOT/result/bin/system-manager" switch --flake "$REPO_ROOT#$HOST" --sudo
-  nix build "${NIX_FLAGS[@]}" "$REPO_ROOT#homeConfigurations.$HOST.activationPackage" --out-link "$REPO_ROOT/.hm-result"
-  ACTIVATE_PATH="/nix/var/nix/profiles/default/bin:/run/current-system/sw/bin:$PATH"
-  sudo install -d -m755 -o "$ACTIVATE_USER" -g "$ACTIVATE_GROUP" "/nix/var/nix/profiles/per-user/$ACTIVATE_USER"
-  if [ "$(id -un)" = "$ACTIVATE_USER" ]; then
-    USER="$ACTIVATE_USER" HOME="$ACTIVATE_HOME" PATH="$ACTIVATE_PATH" HOME_MANAGER_BACKUP_EXT=hm_bak "$REPO_ROOT/.hm-result/activate"
-  else
-    sudo -u "$ACTIVATE_USER" env USER="$ACTIVATE_USER" HOME="$ACTIVATE_HOME" PATH="$ACTIVATE_PATH" HOME_MANAGER_BACKUP_EXT=hm_bak "$REPO_ROOT/.hm-result/activate"
-  fi
+  bash "$REPO_ROOT/scripts/switch-linux.sh" "$HOST" "${NIX_FLAGS[@]}"
 fi
 '''
 
@@ -1100,11 +1071,10 @@ run = '''
 #!/usr/bin/env bash
 set -euo pipefail
 
-NAME="test-bootstrap"
+source test/with-container.sh
 HOSTNAME="${usage_hostname:-ci-bootstrap}"
-IMAGE="local/nix-config-test-linux:24.04"
 BRANCH="$(git branch --show-current)"
-ORIGIN_URL="$(git remote get-url origin)"
+REPO="$(bash ./bootstrap.sh --print-origin)"
 
 if [ -z "$BRANCH" ]; then
   echo "ERROR: test:bootstrap must be run from a named branch."
@@ -1118,23 +1088,10 @@ if [[ "$BRANCH" =~ [[:space:]\?\#] ]]; then
   exit 1
 fi
 
-case "$ORIGIN_URL" in
-  git@github.com:*.git)
-    REPO="${ORIGIN_URL#git@github.com:}"
-    REPO="${REPO%.git}"
-    ;;
-  https://github.com/*.git)
-    REPO="${ORIGIN_URL#https://github.com/}"
-    REPO="${REPO%.git}"
-    ;;
-  https://github.com/*)
-    REPO="${ORIGIN_URL#https://github.com/}"
-    ;;
-  *)
-    echo "ERROR: Unsupported origin URL: $ORIGIN_URL"
-    exit 1
-    ;;
-esac
+if [[ -z "$REPO" ]]; then
+  echo "ERROR: test:bootstrap requires a GitHub origin." >&2
+  exit 1
+fi
 
 if ! git rev-parse --verify --quiet "origin/$BRANCH" >/dev/null; then
   echo "WARNING: origin/$BRANCH does not exist yet, so test:bootstrap cannot exercise this branch."
@@ -1152,28 +1109,23 @@ fi
 
 BOOTSTRAP_URL="https://raw.githubusercontent.com/$REPO/$BRANCH/bootstrap.sh"
 
-echo "==> Recreating Apple container '$NAME'..."
-container delete --force "$NAME" >/dev/null 2>&1 || true
-container run -d \
-  --name "$NAME" \
-  --memory 4G \
-  --dns 1.1.1.1 \
-  --dns 8.8.8.8 \
-  "$IMAGE" >/dev/null
-
-echo "==> Running bootstrap validation from $BOOTSTRAP_URL..."
-# shellcheck disable=SC2016 # Expand the arguments in the container.
-container exec "$NAME" sudo -H -u tester bash -lc '
-  set -euo pipefail
-  cd "$HOME"
-  git config --global user.name "Container Test User"
-  git config --global user.email "tester@localhost"
-  export HOME_MANAGER_USER=tester NIX_BUILD_CORES=1 CARGO_BUILD_JOBS=1 NIX_INSTALLER_NO_SANDBOX=true
-  curl --globoff -sSfL "$3" | REPO="$1" BRANCH="$2" bash -s -- "$4"
-' _ "$REPO" "$BRANCH" "$BOOTSTRAP_URL" "$HOSTNAME"
+bootstrap_test() {
+  local NAME="$1"
+  echo "==> Running bootstrap validation from $BOOTSTRAP_URL..."
+  # shellcheck disable=SC2016 # Expand the arguments in the container.
+  container exec "$NAME" sudo -H -u tester bash -lc '
+    set -euo pipefail
+    cd "$HOME"
+    git config --global user.name "Container Test User"
+    git config --global user.email "tester@localhost"
+    export HOME_MANAGER_USER=tester NIX_BUILD_CORES=1 CARGO_BUILD_JOBS=1 NIX_INSTALLER_NO_SANDBOX=true
+    curl --globoff -sSfL "$3" | REPO="$1" BRANCH="$2" bash -s -- "$4"
+  ' _ "$REPO" "$BRANCH" "$BOOTSTRAP_URL" "$HOSTNAME"
+}
+with_test_container bootstrap_test --memory 4G
 
 echo ""
-echo "Bootstrap test completed in container '$NAME'."
+echo "Bootstrap test completed."
 '''
 
 [tasks."test:deploy"]
@@ -1184,13 +1136,10 @@ run = '''
 #!/usr/bin/env bash
 set -euo pipefail
 
-NAME="apple-ssh-test"
-IMAGE="local/nix-config-test-linux:24.04"
+source test/with-container.sh
 TARGET="tester"
 SSH_KEY="$HOME/.ssh/id_ed25519"
 PUBKEY_FILE="$HOME/.ssh/id_ed25519.pub"
-PUBKEY_DIR="$(dirname "$PUBKEY_FILE")"
-PUBKEY_NAME="$(basename "$PUBKEY_FILE")"
 KNOWN_HOSTS="$HOME/.ssh/known_hosts"
 REPO_ROOT="$PWD"
 STAGE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/nix-config-deploy.XXXXXX")"
@@ -1227,40 +1176,33 @@ cat > "$STAGE_DIR/systems/aarch64-linux/apple-ssh-test/user.nix" <<'EOF'
 EOF
 git -C "$STAGE_DIR" add -A
 
-echo "==> Recreating Apple deploy test container '$NAME'..."
-container delete --force "$NAME" >/dev/null 2>&1 || true
-container run -d \
-  --name "$NAME" \
-  --dns 1.1.1.1 \
-  --dns 8.8.8.8 \
-  -v "$PUBKEY_DIR:/workspace/host-ssh" \
-  "$IMAGE" >/dev/null
+deploy_test() {
+  local NAME="$1" IP SSH_READY
+  IP="$(container inspect "$NAME" | jq -er '.[0].networks[0].ipv4Address | split("/")[0]')"
 
-IP="$(container inspect "$NAME" | jq -r '.[0].networks[0].ipv4Address | split("/")[0]')"
+  echo "==> Installing public key for $TARGET@$IP..."
+  container exec -i "$NAME" sh -c 'install -o tester -g tester -m 600 /dev/stdin /home/tester/.ssh/authorized_keys' < "$PUBKEY_FILE"
 
-echo "==> Installing SSH key for $TARGET@$IP..."
-container exec "$NAME" sh -lc "cp /workspace/host-ssh/$PUBKEY_NAME /home/tester/.ssh/authorized_keys && chown tester:tester /home/tester/.ssh/authorized_keys && chmod 600 /home/tester/.ssh/authorized_keys"
+  echo "==> Waiting for SSH to accept connections..."
+  SSH_READY=false
+  for _ in $(seq 1 120); do
+    if ssh -i "$SSH_KEY" -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=2 "$TARGET@$IP" true > /dev/null 2>&1; then
+      SSH_READY=true
+      break
+    fi
+    sleep 1
+  done
 
-echo "==> Waiting for SSH to accept connections..."
-SSH_READY=false
-for _ in $(seq 1 120); do
-  if ssh -i "$SSH_KEY" -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=2 "$TARGET@$IP" true >/dev/null 2>&1; then
-    SSH_READY=true
-    break
+  if [ "$SSH_READY" != true ]; then
+    echo "ERROR: SSH on $TARGET@$IP did not become ready in time."
+    exit 1
   fi
-  sleep 1
-done
 
-if [ "$SSH_READY" != true ]; then
-  echo "ERROR: SSH on $TARGET@$IP did not become ready in time."
-  exit 1
-fi
+  echo "==> Installing Nix on remote test target..."
+  ssh -i "$SSH_KEY" -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null "$TARGET@$IP" 'export NIX_INSTALLER_NO_CONFIRM=true NIX_INSTALLER_ENABLE_FLAKES=true; curl -sSfL https://artifacts.nixos.org/nix-installer | sh -s -- install'
 
-echo "==> Installing Nix on remote test target..."
-ssh -i "$SSH_KEY" -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null "$TARGET@$IP" 'export NIX_INSTALLER_NO_CONFIRM=true NIX_INSTALLER_ENABLE_FLAKES=true; curl -sSfL https://artifacts.nixos.org/nix-installer | sh -s -- install'
-
-echo "==> Configuring trusted-users and PATH on remote target..."
-ssh -i "$SSH_KEY" -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null "$TARGET@$IP" <<'EOF'
+  echo "==> Configuring trusted-users and PATH on remote target..."
+  ssh -i "$SSH_KEY" -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null "$TARGET@$IP" << 'EOF'
 sudo sh -lc '
 mkdir -p /etc/nix /usr/local/bin
 touch /etc/nix/nix.custom.conf
@@ -1278,19 +1220,21 @@ systemctl restart nix-daemon.service 2>/dev/null || true
 '
 EOF
 
-echo "==> Trusting remote host key in local known_hosts..."
-touch "$KNOWN_HOSTS"
-ssh-keygen -R "$IP" -f "$KNOWN_HOSTS" >/dev/null 2>&1 || true
-ssh-keyscan "$IP" >> "$KNOWN_HOSTS"
+  echo "==> Trusting remote host key in local known_hosts..."
+  touch "$KNOWN_HOSTS"
+  ssh-keygen -R "$IP" -f "$KNOWN_HOSTS" > /dev/null 2>&1 || true
+  ssh-keyscan "$IP" >> "$KNOWN_HOSTS"
 
-echo "==> Running deployment test..."
-(
-  cd "$STAGE_DIR"
-  GIT_SSH_COMMAND="ssh -i '$SSH_KEY' -o IdentitiesOnly=yes" mise run nix:deploy "$TARGET@$IP" apple-ssh-test
-)
+  echo "==> Running deployment test..."
+  (
+    cd "$STAGE_DIR"
+    GIT_SSH_COMMAND="ssh -i '$SSH_KEY' -o IdentitiesOnly=yes" mise run nix:deploy "$TARGET@$IP" apple-ssh-test
+  )
 
-echo ""
-echo "Deploy test completed against $TARGET@$IP using container '$NAME'."
+  echo ""
+  echo "Deploy test completed against $TARGET@$IP using container '$NAME'."
+}
+with_test_container deploy_test
 '''
 
 # ---------------------------------------------------------------------------

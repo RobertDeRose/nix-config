@@ -10,6 +10,13 @@ Shared binary cache/substituter data used by both Darwin and Linux system
 config. Defines the cache URLs and trusted public keys in one place to avoid
 drift between nix-darwin and system-manager.
 
+### `modules/darwin/host.nix` and `work-mac.nix`
+
+The host module loads the account in `user.nix`, imports the Darwin home
+configuration and applies `home.nix` when present. The optional work profile
+adds Mosquitto, the [Linux builder](../operations/linux-builder.md) and
+`home/darwin/work-mac.nix` for Azure CLI, SSH hosts and workspace settings.
+
 ### `modules/darwin/config.nix`
 
 Nix daemon settings for nix-darwin hosts. Configures experimental features
@@ -31,43 +38,68 @@ three-finger drag), Keyboard (Caps Lock remapped to Escape), security
 
 ### `modules/darwin/apps.nix`
 
-Declarative package management: Homebrew taps, brews, casks, and Mac App Store
-apps. CLI tools come from Home Manager, not system packages. GUI apps are casks.
-Brews hold CLI tools that mise can't provide or that must live in Homebrew's
-prefix, such as Apple's `container` CLI with the `container-compose-plugin` and
-`container-krun-runtime` plugins. Cleanup is `none`, so manually installed
-Homebrew packages stay. After installing or upgrading `container-krun-runtime`,
-run `container-krun-runtime-setup` and restart Apple Container.
+Homebrew installs taps, brews, casks and Mac App Store apps. Cleanup is
+`none`, so manually installed packages stay. The package list includes Apple
+Container, Compose, the krun runtime and Worktrunk.
+
+### `modules/darwin/container.nix`
+
+After Homebrew runs, activation registers the Compose plugin if its link is
+missing. It also updates the krun plugin as the primary user and installs
+the network helper as root. A registration failure prints a warning and
+allows the switch to finish.
+
+Retry Compose registration with `mise run nix:switch`. For krun, run
+`container-krun-runtime-setup` as your regular user. After a runtime update,
+finish active container jobs before restarting Apple Container with
+`container system stop && container system start`.
 
 ### `modules/linux/system.nix`
 
-system-manager config for headless Ubuntu: hostname, timezone, locale, SSH
-hardening (password auth disabled, root login disabled), GitHub-based SSH
-authorized keys with caching, system packages, and user creation with zsh
-shell.
+system-manager configures the hostname, timezone, locale, packages and user
+account on Ubuntu. It seeds and caches GitHub SSH public keys. The SSH
+drop-in sets `AuthorizedKeysFile`. The host controls password authentication
+and root login.
 
-## Home-Manager Modules
+## Home Manager Modules
+
+### `home/common/default.nix`
+
+The shared entry point enables Worktrunk. Activation fills in missing
+`skip-commit-generation-prompt` and `skip-shell-integration-prompt` keys with
+`true` in `$XDG_CONFIG_HOME/worktrunk/config.toml` (normally under `~/.config`).
+
+Worktrunk and Compose share `home/activation/seed_toml.py`. It fills missing
+keys in the intended table and preserves comments and explicit values.
+Activation leaves external symlinks and read-only files alone. Fix invalid
+TOML before retrying a failed activation.
 
 ### `home/common/core.nix`
 
-Cross-platform CLI tools including `bat`, `eza`, `fzf`, `jq`, `ripgrep`, `yq`,
-`nmap`, `git-absorb`, `git-trim`, and repo helper scripts (`rund`). Sets Helix
-as the default editor outside Zed-integrated terminals. Linux-only tools
-(`btop`, `pstree`, `rlwrap`, `snitch`) live in `home/linux.nix`.
+Shared tools include `bat`, `eza`, `fzf`, `jq`, `ripgrep`, `yq`, `git-absorb`
+and `git-trim`. Home Manager installs `bw-lock`, `bw-unlock` and `rund` in
+`~/.local/bin` and links `dotfiles/claude/CLAUDE.md` to `~/.claude/CLAUDE.md`.
+Claude and Orca retain control of `~/.claude/settings.json`. Linux-only
+packages live in `home/linux.nix`.
 
 ### `home/common/shell.nix`
 
-Home Manager-managed Zsh with Oh My Zsh (`git`, `sudo`, and selected utility
-plugins), autosuggestions, and syntax highlighting. A native Zsh prompt;
-Starship with the Maison theme (`dotfiles/starship/maison.toml`) drives Bash
-only. Navigation aliases, custom shell helpers (including `lab`), and
-platform-aware PATH setup.
+Zsh uses Oh My Zsh, a native prompt, autosuggestions and syntax highlighting.
+See [Shell and Prompt](../customization/shell-and-prompt.md) for aliases,
+helpers and optional Starship setup in Bash.
 
 ### `home/common/git.nix`
 
-Git config with SSH commit signing (ed25519), `hunk pager` as diff/show pager on
-macOS and difftastic on Linux, merge style zdiff3, pull rebase, and conditional
-includes for per-workspace identity. GitHub CLI with credential helper.
+Git uses `zdiff3` and a conditional identity for personal workspaces. macOS
+enables SSH commit signing and `hunk pager` for diff and show. Linux enables
+Difftastic. GitHub CLI supplies the Git credential helper. When
+`~/.config/gh/config.yml` is missing, activation asks `gh` to create a
+writable config with SSH as its Git protocol. Existing files are left alone.
+
+### `home/common/herdr.nix`
+
+The Herdr module turns off onboarding and uses writable settings so Herdr
+can save preferences.
 
 ### `home/common/mise.nix`
 
@@ -81,6 +113,15 @@ when mise supports them.
 Helix editor: Ayu Mirage theme, relative line numbers, rulers at 100/120 chars.
 Keybindings matching VSCode conventions. Language servers: harper-ls (grammar),
 marksman, markdown-oxide, rumdl.
+
+### `home/darwin/container.nix`
+
+At login a launch agent runs `container system start --disable-kernel-install`.
+Check `~/Library/Logs/container-system-start.log` for startup problems. In
+`~/.config/container/config.toml`, Compose gets `idle-shutdown-seconds = 30`
+under `[plugin.compose]` if absent. See the
+[interactive Zsh wrapper](../customization/shell-and-prompt.md#platform-aware-behavior)
+for runtime selection.
 
 ### `home/darwin/ghostty.nix`
 
@@ -96,5 +137,8 @@ keybindings matching Helix.
 
 ### `home/darwin/ssh.nix`
 
-macOS SSH client using Bitwarden Desktop as the SSH agent. Configures
-`IdentityAgent` to the Bitwarden sandbox socket path.
+Home Manager points SSH at the Bitwarden Desktop App Store agent and
+writes the generated settings to `~/.ssh/config.d/nix.conf`. Activation puts
+`Include ~/.ssh/config.d/nix.conf` first in the writable `~/.ssh/config`,
+outside any `Host` or `Match` block. If a different manager owns the file
+through a symlink or makes it read-only, add the include there manually.

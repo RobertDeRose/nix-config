@@ -1,6 +1,4 @@
-# hosts/aarch64-darwin/USMBDEROSER/home.nix
-# Per-host home-manager overrides for USMBDEROSER (work MacBook).
-# This file is imported automatically when present beside default.nix.
+# Work MacBook tools, aliases and workspace identity.
 { config, pkgs, ... }:
 {
   home.packages = with pkgs; [ azure-cli ];
@@ -16,7 +14,6 @@
     enable = true;
 
     settings = {
-      # Add host-specific SSH aliases here.
       "dev-som" = {
         HostName = "dev-som.checkpoint-device.com";
         User = "root";

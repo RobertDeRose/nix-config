@@ -32,7 +32,7 @@ To switch to a different color scheme:
 
 Then apply with `mise run nix:switch`.
 
-The Zsh prompt colors live in `home/common/shell.nix`. The Bash Starship prompt
-uses `dotfiles/starship/maison.toml`, copied into this repository so pure flake
-evaluation does not depend on a second checkout. Keep `~/.config/starship.toml`
-out of Maison's active dotfile mapping; Home Manager owns it.
+Zsh prompt colors live in `home/common/shell.nix`. Home Manager builds
+`~/.config/starship.toml` from `dotfiles/starship/maison.toml`. Keep that
+file out of Maison’s active dotfile mapping. See
+[Shell and Prompt](./shell-and-prompt.md#prompt) to opt in from Bash.

@@ -11,6 +11,34 @@
 
 set -euo pipefail
 
+# Identify the GitHub repository for a local checkout.
+# Arguments:
+#   $1: Directory in the checkout.
+# Outputs:
+#   Lowercase owner/repo, or nothing for a missing or unsupported origin.
+# Returns:
+#   Zero even when no GitHub origin can be identified.
+origin_repo() {
+  local url prefix
+  url="$(git -C "$1" remote get-url origin 2> /dev/null)" || return 0
+  case "$url" in
+    https://github.com/*) prefix='https://github.com/' ;;
+    ssh://git@github.com/*) prefix='ssh://git@github.com/' ;;
+    git@github.com:*) prefix='git@github.com:' ;;
+    *) return 0 ;;
+  esac
+  url="${url#"$prefix"}"
+  url="${url%/}"
+  url="${url%.git}"
+  printf '%s' "$url" | tr '[:upper:]' '[:lower:]'
+}
+
+# The container test uses the same parser as the standalone download.
+if [[ ${1:-} == --print-origin ]]; then
+  origin_repo .
+  exit 0
+fi
+
 HOSTNAME="${1:-$(hostname -s)}"
 BRANCH_OVERRIDE="${BRANCH:-}"
 REPO="${REPO:-RobertDeRose/nix-config}"
@@ -57,26 +85,18 @@ fi
 # ------------------------------------------------------------------ #
 # Ensure we're inside the nix-config repo
 # ------------------------------------------------------------------ #
-# Print the lowercased owner/name of a checkout's GitHub origin (https or ssh).
-origin_repo() {
-  local url prefix
-  url="$(git -C "$1" remote get-url origin 2> /dev/null)" || return 0
-  case "$url" in
-    https://github.com/*) prefix='https://github.com/' ;;
-    ssh://git@github.com/*) prefix='ssh://git@github.com/' ;;
-    git@github.com:*) prefix='git@github.com:' ;;
-    *) return 0 ;;
-  esac
-  url="${url#"$prefix"}"
-  url="${url%/}"
-  url="${url%.git}"
-  printf '%s' "$url" | tr '[:upper:]' '[:lower:]'
-}
 WANT_REPO="$(printf '%s' "$REPO" | tr '[:upper:]' '[:lower:]')"
 
 _repo_top="$(git rev-parse --show-toplevel 2> /dev/null || true)"
 if [[ -n $_repo_top && "$(origin_repo "$_repo_top")" == "$WANT_REPO" ]]; then
   cd "$_repo_top"
+  if [[ ${CI:-false} == true && -n ${GITHUB_WORKSPACE:-} && ! . -ef $GITHUB_WORKSPACE ]]; then
+    echo "ERROR: Expected the CI checkout at $GITHUB_WORKSPACE." >&2
+    exit 1
+  fi
+elif [[ ${CI:-false} == true && -n ${GITHUB_WORKSPACE:-} ]]; then
+  echo "ERROR: CI checkout does not match $REPO. Refusing to clone a different revision." >&2
+  exit 1
 elif [[ -e "$NIX_CONFIG_DIR/.git" ]]; then
   if ! _repo_prefix="$(git -C "$NIX_CONFIG_DIR" rev-parse --show-prefix 2> /dev/null)" ||
     [[ -n $_repo_prefix || "$(origin_repo "$NIX_CONFIG_DIR")" != "$WANT_REPO" ]]; then
@@ -94,7 +114,7 @@ else
 fi
 unset _repo_top
 
-# Never switch branches in an existing checkout; refuse a conflicting override.
+# Check the requested revision before add-host can create a host branch.
 if [[ -n $BRANCH_OVERRIDE ]]; then
   if [[ "$(git symbolic-ref --quiet HEAD)" != "refs/heads/$BRANCH_OVERRIDE" ]]; then
     echo "ERROR: $PWD is not on the requested branch '$BRANCH_OVERRIDE'."

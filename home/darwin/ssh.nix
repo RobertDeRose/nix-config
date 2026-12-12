@@ -9,7 +9,12 @@
 #
 # If you switch to the .dmg install, change agentSocket below to:
 #   "${config.home.homeDirectory}/.bitwarden-ssh-agent.sock"
-{ config, lib, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 let
   agentSocket = "${config.home.homeDirectory}/Library/Containers/com.bitwarden.desktop/Data/.bitwarden-ssh-agent.sock";
 in
@@ -30,23 +35,6 @@ in
   # to it keep working.
   home.file.".ssh/config".target = ".ssh/config.d/nix.conf";
   home.activation.sshConfigInclude = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-    cfg="$HOME/.ssh/config"
-    line="Include ~/.ssh/config.d/nix.conf"
-    if [ -L "$cfg" ]; then
-      case "$(readlink "$cfg")" in
-        # A link to .ssh/config in an older Home Manager generation.
-        /nix/store/*-home-manager-files/.ssh/config) run rm "$cfg" ;;
-        # Managed elsewhere (e.g. a dotfiles repo): edit the file it points to.
-        *) cfg="$(readlink -f "$cfg")" ;;
-      esac
-    fi
-    if [ ! -e "$cfg" ]; then run install -m 600 /dev/null "$cfg"; fi
-    if [ ! -w "$cfg" ]; then
-      echo "warning: $cfg is not writable; add this line to it yourself: $line" >&2
-    elif [ -z "''${DRY_RUN:-}" ] && ! grep -qxF "$line" "$cfg"; then
-      tmp="$(mktemp)"
-      { printf '%s\n\n' "$line"; cat "$cfg"; } > "$tmp" && cat "$tmp" > "$cfg"
-      rm -f "$tmp"
-    fi
+    run ${pkgs.bash}/bin/bash ${../activation/ssh-include.sh}
   '';
 }

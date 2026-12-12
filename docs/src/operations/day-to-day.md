@@ -25,7 +25,7 @@ mise run nix:gc                 # aggressive: free unused store paths across the
 # Format all .nix files
 mise run nix:fmt
 
-# Open a nix repl with the flake loaded
+# Open a Nix REPL with nixpkgs loaded
 mise run nix:repl
 ```
 
@@ -44,10 +44,10 @@ building blocks) are not shown by default.
 
 - **Hostname** from the system
 - **Platform** (darwin vs linux)
-- **Architecture** (aarch64 vs x86_64)
 
 They then run the appropriate build command (`darwin-rebuild switch` on macOS,
-`system-manager switch` + `home-manager switch` on Linux).
+`scripts/switch-linux.sh` on Linux). Linux validates the account and home,
+switches system-manager, then runs the Home Manager activation package.
 
 ## System History
 

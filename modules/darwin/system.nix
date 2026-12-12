@@ -10,129 +10,79 @@
   ...
 }:
 let
-  # System keyboard shortcuts carried over from USMBDEROSER: accessibility zoom
-  # shortcuts (15-26) and ⌃Space input-source switching (60/61) off.
-  symbolicHotKeys = {
-    "15" = {
+  # Disable accessibility zoom and input-source switching. Keep left/right
+  # Spaces navigation and its slow-motion variants enabled.
+  symbolicHotKeys =
+    lib.genAttrs (map toString (lib.range 15 26)) (_: {
       enabled = false;
-    };
-    "16" = {
-      enabled = false;
-    };
-    "17" = {
-      enabled = false;
-    };
-    "18" = {
-      enabled = false;
-    };
-    "19" = {
-      enabled = false;
-    };
-    "20" = {
-      enabled = false;
-    };
-    "21" = {
-      enabled = false;
-    };
-    "22" = {
-      enabled = false;
-    };
-    "23" = {
-      enabled = false;
-    };
-    "24" = {
-      enabled = false;
-    };
-    "25" = {
-      enabled = false;
-    };
-    "26" = {
-      enabled = false;
-    };
-    "60" = {
-      enabled = false;
-      value = {
-        type = "standard";
-        parameters = [
-          32
-          49
-          262144
-        ];
+    })
+    // lib.genAttrs (map toString (lib.range 79 82)) (_: {
+      enabled = true;
+    })
+    // {
+      "60" = {
+        enabled = false;
+        value = {
+          type = "standard";
+          parameters = [
+            32
+            49
+            262144
+          ];
+        };
+      };
+      "61" = {
+        value = {
+          type = "standard";
+          parameters = [
+            32
+            49
+            786432
+          ];
+        };
+        enabled = false;
+      };
+      # Disable the system double-tap shortcut.
+      "164" = {
+        enabled = false;
+        value = {
+          type = "standard";
+          parameters = [
+            65535
+            65535
+            0
+          ];
+        };
+      };
+      # Keep the Siri shortcut bound to the right Command key.
+      "176" = {
+        value = {
+          type = "SAE1.0";
+          parameters = [
+            32
+            54
+            1048592
+          ];
+        };
+        enabled = true;
       };
     };
-    "61" = {
-      value = {
-        type = "standard";
-        parameters = [
-          32
-          49
-          786432
-        ];
-      };
-      enabled = false;
-    };
-    "79" = {
-      enabled = true;
-    };
-    "80" = {
-      enabled = true;
-    };
-    "81" = {
-      enabled = true;
-    };
-    "82" = {
-      enabled = true;
-    };
-    "164" = {
-      enabled = false;
-      value = {
-        type = "standard";
-        parameters = [
-          65535
-          65535
-          0
-        ];
-      };
-    };
-    "176" = {
-      value = {
-        type = "SAE1.0";
-        parameters = [
-          32
-          54
-          1048592
-        ];
-      };
-      enabled = true;
-    };
-  };
 
-  # Plist XML for one `defaults -dict-add` value.
-  plistValue =
-    v:
-    if builtins.isBool v then
-      (if v then "<true/>" else "<false/>")
-    else if builtins.isInt v then
-      "<integer>${toString v}</integer>"
-    else if builtins.isString v then
-      "<string>${v}</string>"
-    else if builtins.isList v then
-      "<array>${lib.concatMapStrings plistValue v}</array>"
-    else
-      "<dict>${lib.concatStrings (lib.mapAttrsToList (k: x: "<key>${k}</key>${plistValue x}") v)}</dict>";
+  shortcutArgs = lib.concatLists (
+    lib.mapAttrsToList (id: value: [
+      id
+      (lib.generators.toPlist { escape = true; } value)
+    ]) symbolicHotKeys
+  );
 in
 {
   imports = [ ./fonts.nix ];
 
-  # Merge the shortcuts into AppleSymbolicHotKeys entry by entry.
-  # CustomUserPreferences would replace the whole dictionary and drop any
-  # other shortcut customized in System Settings.
+  # Merge by ID so shortcuts customized in System Settings survive a switch.
   system.activationScripts.postActivation.text = lib.mkAfter ''
     echo "merging keyboard shortcuts..." >&2
-    sudo --user=${username} -- defaults write com.apple.symbolichotkeys AppleSymbolicHotKeys -dict-add ${
-      lib.concatStringsSep " " (lib.mapAttrsToList (id: v: "${id} '${plistValue v}'") symbolicHotKeys)
-    }
-    sudo --user=${username} -- /System/Library/PrivateFrameworks/SystemAdministration.framework/Resources/activateSettings -u
+    sudo --user=${lib.escapeShellArg username} -- defaults write com.apple.symbolichotkeys AppleSymbolicHotKeys -dict-add ${lib.escapeShellArgs shortcutArgs}
+    sudo --user=${lib.escapeShellArg username} -- /System/Library/PrivateFrameworks/SystemAdministration.framework/Resources/activateSettings -u
   '';
 
   # Declare the primary user — nix-darwin needs this for system features,

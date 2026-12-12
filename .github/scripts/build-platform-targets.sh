@@ -105,6 +105,11 @@ prepare_host_user() {
   fi
 }
 
+# Stage a template host so an empty platform still exercises the cache build.
+# Globals:
+#   SYSTEM, CACHE_REFRESH_FULLNAME, CACHE_REFRESH_EMAIL, CACHE_REFRESH_GITHUB_USERNAME
+# Outputs:
+#   Generated hostname on stdout and progress on stderr.
 generate_host() {
   local os hostname user fullname email github_username host_dir
 
