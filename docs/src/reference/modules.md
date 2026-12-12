@@ -46,8 +46,9 @@ Container, Compose, the krun runtime and Worktrunk.
 
 After Homebrew runs, activation registers the Compose plugin if its link is
 missing. It also updates the krun plugin as the primary user and installs
-the network helper as root. A registration failure prints a warning and
-allows the switch to finish.
+the network helper as root. Activation checks the helper and sudoers paths
+before reusing an existing installation. A registration failure prints a
+warning and allows the switch to finish.
 
 Retry Compose registration with `mise run nix:switch`. For krun, run
 `container-krun-runtime-setup` as your regular user. After a runtime update,

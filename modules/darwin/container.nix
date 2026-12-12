@@ -62,23 +62,19 @@ let
       done
     }
 
-    # From the setup script: reject symlinks, non-root owners, group/other
-    # write access, and ACL grants on every existing component of a path that
-    # root will trust.
+    # Check existing components before comparing or installing a helper file.
+    # A fresh install may still need to create the rest of the path.
     # Arguments:
-    #   $1: Absolute path to check.
-    #   $2: Allow missing components when set to true.
+    #   $1: Absolute path of an expected regular file.
     # Returns:
     #   Nonzero with a diagnostic on the first rejected component.
     check_privileged_path() {
-      local path="$1" allow_missing="''${2:-false}" current="" component info uid mode kind
+      local path="$1" current="" component info uid mode kind
       local IFS=/
       for component in ''${path#/}; do
         current="$current/$component"
         if [[ ! -e "$current" && ! -L "$current" ]]; then
-          [[ "$allow_missing" == true ]] && return 0
-          echo "missing privileged path: $current" >&2
-          return 1
+          return 0
         fi
         info="$(stat -f '%u %Lp %HT' "$current")"
         uid="''${info%% *}"
@@ -89,7 +85,8 @@ let
           echo "untrusted privileged path: $current" >&2
           return 1
         fi
-        [[ "$kind" == Directory || ("$current" == "$path" && "$kind" == "Regular File") ]] || {
+        [[ ("$current" != "$path" && "$kind" == Directory) ||
+          ("$current" == "$path" && "$kind" == "Regular File") ]] || {
           echo "unexpected file type in privileged path: $current" >&2
           return 1
         }
@@ -108,22 +105,9 @@ let
     # Globals:
     #   package, trusted, user, sudoers, helper_files, root_stage (cleanup trap)
     # Returns:
-    #   Nonzero on failed checks. Installation errors abort this script.
+    #   Installation errors abort this script.
     install_helper() {
-      local path item file mode
-      for path in "$trusted" "$trusted/bin" "$trusted/lib" /private/etc/sudoers.d "$sudoers"; do
-        check_privileged_path "$path" true
-      done
-      for path in "$trusted/bin/container-krun-vmm-helper" "$trusted/lib/libkrun.dylib" \
-        "$trusted/lib/libkrun.provenance" "$sudoers"; do
-        if [[ -e "$path" || -L "$path" ]]; then
-          check_privileged_path "$path"
-          [[ -f "$path" ]] || {
-            echo "refusing non-file installation target: $path" >&2
-            return 1
-          }
-        fi
-      done
+      local item file mode
       install -d -o root -g wheel -m 0755 /Library/PrivilegedHelperTools
       install -d -o root -g wheel -m 0755 "$trusted" "$trusted/bin" "$trusted/lib"
       chmod -N "$trusted" "$trusted/bin" "$trusted/lib"
@@ -147,6 +131,11 @@ let
       rm -rf "$root_stage"
       root_stage=""
     }
+
+    # Matching bytes alone cannot establish ownership or permissions.
+    for path in "''${helper_files[@]/#/$trusted/}" "$sudoers"; do
+      check_privileged_path "$path"
+    done
 
     changed=false
     if ! helper_current; then
