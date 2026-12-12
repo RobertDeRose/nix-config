@@ -24,7 +24,8 @@ container() {
           return
           ;;
         --) break ;;
-        --*=* | --debug | --interactive | --tty | --detach | --init | --no-dns | --read-only | --rm | --remove | --rosetta | --ssh | --virtualization) ;;
+        -?=* | --*=*) ;;
+        --debug | --interactive | --tty | --detach | --init | --no-dns | --read-only | --rm | --remove | --rosetta | --ssh | --virtualization) ;;
         -[itd]*) ;;
         -*) ((i++)) ;;
         *) break ;;

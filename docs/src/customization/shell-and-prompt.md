@@ -98,7 +98,8 @@ binary changes. Linux uses the pinned Worktrunk flake package.
 
 The macOS Zsh function in `home/darwin/container.zsh` adds the krun runtime
 to `container run` and `container create` if the plugin executable is present.
-An explicit `--runtime` wins. A missing plugin leaves the CLI default in
+An explicit `--runtime` before the image wins. Arguments after the image
+belong to the application. A missing plugin leaves the CLI default in
 effect. Use `command container` to bypass the function. Bash tasks and
 `rund` call the executable directly.
 
