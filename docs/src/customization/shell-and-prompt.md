@@ -57,6 +57,10 @@ Global aliases defined in `shell.nix`:
 | `up N` | shell function | Navigate up N directories |
 | `..` | `up 1` | Move to the parent directory |
 
+The `ls` function in `home/common/ls.zsh` translates BSD time sorting for
+eza. Use `ls -lt` for newest first or `ls -ltr` for oldest first. Attached
+values such as the ignore pattern in `ls -a -I.git` pass through unchanged.
+
 Per-host aliases go in `hosts/<arch>-darwin/<hostname>/home.nix` or
 `systems/<arch>-linux/<hostname>/home.nix` -- see
 [Per-Host Overrides](./per-host-overrides.md).

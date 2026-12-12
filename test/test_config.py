@@ -334,6 +334,30 @@ printf 'tester:x:1000:1000::%s:/bin/bash\\n' "$ACCOUNT"''',
                 )
                 self.assertTrue(all("--verbose" in call for call in builds))
 
+    def test_ls_option_values(self):
+        self.stub("eza", 'printf "%s\\n" "$@"')
+        wrapper = ROOT / "home/common/ls.zsh"
+        args = ("zsh", "-fc", 'source "$1"; shift; ls "$@"', "_", wrapper)
+        modified = "--sort=modified"
+        reverse = "--reverse"
+        for tokens, expected in [
+            (["-a", "-I.git"], ["-a", "-I.git"]),
+            (["-screated"], ["-screated"]),
+            (["-Fnever"], ["-Fnever"]),
+            (["-t"], [modified, reverse]),
+            (["-r"], [reverse]),
+            (["-lt"], [modified, reverse, "-l"]),
+            (["-ltr"], [modified, "-l"]),
+            (["-ltI.git"], [modified, reverse, "-lI.git"]),
+            (["-lt", "-Ireport"], [modified, reverse, "-l", "-Ireport"]),
+            (["--", "-ltr"], ["--", "-ltr"]),
+        ]:
+            with self.subTest(tokens=tokens):
+                self.assertEqual(
+                    self.invoke(*args, *tokens).stdout.splitlines(),
+                    ["--icons=auto", "--git", *expected],
+                )
+
     def test_container_argument_boundaries(self):
         self.stub("container", 'printf "%s\\n" "$@"')
         self.env["HOMEBREW_PREFIX"] = str(self.home)

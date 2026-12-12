@@ -60,6 +60,7 @@
 │   │   ├── default.nix        # Aggregator: imports all shared modules
 │   │   ├── core.nix           # CLI tools
 │   │   ├── shell.nix          # Zsh prompt and Starship config
+│   │   ├── ls.zsh             # BSD time sorting for eza
 │   │   ├── git.nix            # git, gh
 │   │   ├── mise.nix           # mise configuration
 │   │   ├── helix.nix          # Helix editor

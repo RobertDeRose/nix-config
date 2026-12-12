@@ -148,33 +148,7 @@ in
       # the custom `up N` helper and its one-level shorthand.
       alias ..='up 1'
 
-      # `ls` is eza. Long listings sort oldest-to-newest by mtime, like
-      # `ls -ltr`. BSD -t/-r in short-option clusters become eza sort flags,
-      # since eza reads `-t` as `--time <FIELD>` (`ls -lt` is newest first).
-      unalias ls 2>/dev/null
-      ls() {
-        local arg long=0 bytime=0 rev=0 opts=1
-        local -a args defaults=(--icons=auto --git)
-        for arg in "$@"; do
-          [[ $arg == -- ]] && break
-          [[ $arg == --long ]] && long=1
-          [[ $arg == -[^-]* ]] || continue
-          [[ $arg == *l* ]] && long=1
-          [[ $arg == *t* ]] && bytime=1
-          [[ $arg == *r* ]] && rev=1
-        done
-        for arg in "$@"; do
-          if (( opts && bytime )) && [[ $arg == -[^-]* ]]; then
-            arg=''${arg//[tr]/}
-            [[ $arg == - ]] && continue
-          fi
-          [[ $arg == -- ]] && opts=0
-          args+=("$arg")
-        done
-        (( long || bytime )) && defaults+=(--sort=modified)
-        (( bytime && !rev )) && defaults+=(--reverse)
-        command eza "''${defaults[@]}" "''${args[@]}"
-      }
+      ${builtins.readFile ./ls.zsh}
 
       # Helix is the default (home.sessionVariables in core.nix); prefer Zed
       # inside Zed's terminal.
