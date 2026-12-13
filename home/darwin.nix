@@ -49,6 +49,8 @@
     fi
   '';
 
+  home.file.".claude/CLAUDE.md".text = lib.mkAfter (builtins.readFile ../dotfiles/claude/darwin.md);
+
   fonts.fontconfig.enable = true;
 
   # Finder Quick Actions — right-click a folder to open in a terminal

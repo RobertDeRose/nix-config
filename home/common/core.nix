@@ -70,7 +70,7 @@
   home.file = {
     # Global Claude Code instructions. Only this file is managed: Claude Code
     # and Orca rewrite ~/.claude/settings.json, so it stays unmanaged.
-    ".claude/CLAUDE.md".source = ../../dotfiles/claude/CLAUDE.md;
+    ".claude/CLAUDE.md".text = builtins.readFile ../../dotfiles/claude/CLAUDE.md;
 
     ".hushlogin".text = "";
     ".sqliterc".text = ''

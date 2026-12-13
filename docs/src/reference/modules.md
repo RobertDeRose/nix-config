@@ -79,7 +79,8 @@ TOML before retrying a failed activation.
 
 Shared tools include `bat`, `eza`, `fzf`, `jq`, `ripgrep`, `yq`, `git-absorb`
 and `git-trim`. Home Manager installs `bw-lock`, `bw-unlock` and `rund` in
-`~/.local/bin` and links `dotfiles/claude/CLAUDE.md` to `~/.claude/CLAUDE.md`.
+`~/.local/bin` and writes `~/.claude/CLAUDE.md` from the shared instructions
+in `dotfiles/claude/CLAUDE.md`. Only macOS appends `dotfiles/claude/darwin.md`.
 Claude and Orca retain control of `~/.claude/settings.json`. Linux-only
 packages live in `home/linux.nix`.
 

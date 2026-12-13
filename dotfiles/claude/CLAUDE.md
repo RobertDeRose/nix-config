@@ -22,8 +22,8 @@
 
 ## Durable files
 
-- `/private/tmp` (including the session scratchpad) is wiped on reboot: use it only for throwaway build trees and
-  intermediate output.
+- Use temporary directories only for throwaway build trees and intermediate output. Their contents can
+  disappear on reboot.
 - Anything worth keeping (notes for other sessions or people, review reports, test/qualification evidence, board
   scripts) goes in a durable work folder outside git, e.g. `~/workspace/checkpoint/<project>-work/`. Brief subagents
   to write those artifacts there too.
@@ -70,10 +70,5 @@
 
 ## Containers
 
-- Docker Desktop is intentionally not installed. For any container work, use Apple's `container` CLI
-  (`container run`, `container build`, `container image pull`, ...) instead of `docker`.
-- For Docker Compose work, use the `container compose` plugin (`container compose up -d`,
-  `container compose ps`, ...) instead of `docker compose` or `docker-compose`.
-- Do not install, start, or suggest reinstalling Docker Desktop.
-- Never leave a container running between runs: use `--rm`, no detached or long-lived containers, and stop any
-  leftover container as soon as its job is done.
+- Run containers in the foreground with `--rm` where supported. Stop and remove any leftover containers
+  as soon as the job ends, including on failure.

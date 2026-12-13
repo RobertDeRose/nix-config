@@ -11,7 +11,7 @@
 ├── scripts/switch-linux.sh    # Shared local Linux activation
 ├── test/                      # Regression suite and disposable guest helper
 ├── dotfiles/
-│   ├── claude/CLAUDE.md       # Claude Code instructions
+│   ├── claude/                # Shared and macOS-only Claude instructions
 │   └── starship/maison.toml   # Starship prompt settings
 │
 ├── hosts/                     # macOS hosts (auto-discovered by easy-hosts)

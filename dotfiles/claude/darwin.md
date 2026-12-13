@@ -1,0 +1,2 @@
+- Use Apple’s `container` CLI for runs, builds and image pulls. Use `container compose` for Compose.
+- Do not install, start or suggest reinstalling Docker Desktop.
