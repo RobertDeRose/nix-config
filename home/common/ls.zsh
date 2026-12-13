@@ -19,6 +19,10 @@ ls() {
         break
         ;;
       --long) long=1 ;;
+      --reverse)
+        reverse=1
+        continue
+        ;;
       -[^-]*)
         # Everything from the first value-taking flag belongs to eza.
         flags=${arg%%[FILsw]*}

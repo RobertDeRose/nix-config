@@ -15,7 +15,15 @@ group="$(id -gn "$user")"
 
 echo "==> Activating system configuration..."
 nix build "$@" --out-link "$repo/result" "$repo#system-manager"
-"$repo/result/bin/system-manager" switch --flake "$repo#$host" --sudo
+# system-manager builds the system flake separately from its own CLI.
+switch=(switch --flake "$repo#$host" --sudo)
+for flag in "$@"; do
+  case "$flag" in
+    --show-trace) switch+=(--nix-option show-trace true) ;;
+    --verbose) switch+=(--verbose) ;;
+  esac
+done
+"$repo/result/bin/system-manager" "${switch[@]}"
 
 echo "==> Activating home-manager configuration..."
 nix build "$@" --out-link "$repo/.hm-result" "$repo#homeConfigurations.$host.activationPackage"

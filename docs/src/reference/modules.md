@@ -50,9 +50,10 @@ the network helper as root. Activation checks the helper and sudoers paths
 before reusing an existing installation. A registration failure prints a
 warning and allows the switch to finish.
 
-Retry Compose registration with `mise run nix:switch`. For krun, run
-`container-krun-runtime-setup` as your regular user. After a runtime update,
-finish active container jobs before restarting Apple Container with
+Both plugins live in Homebrew’s shared `libexec/container-plugins` directory.
+Retry registration with `mise run nix:switch`. For manual krun setup, run
+`container-krun-runtime-setup --prefix "$(brew --prefix)"` as your regular user.
+After a runtime update, finish active jobs before restarting Apple Container with
 `container system stop && container system start`.
 
 ### `modules/linux/system.nix`
@@ -122,7 +123,9 @@ marksman, markdown-oxide, rumdl.
 
 ### `home/darwin/container.nix`
 
-At login a launch agent runs `container system start --disable-kernel-install`.
+At login a launch agent runs `container system start --enable-kernel-install`.
+The first start downloads the recommended kernel if none is configured.
+Existing kernels are preserved.
 Check `~/Library/Logs/container-system-start.log` for startup problems. In
 `~/.config/container/config.toml`, Compose gets `idle-shutdown-seconds = 30`
 under `[plugin.compose]` if absent. See the

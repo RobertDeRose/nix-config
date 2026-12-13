@@ -128,6 +128,19 @@ class ConfigTest(unittest.TestCase):
         self.assertTrue(link.is_symlink())
         self.assertEqual(target.read_text(), "bad = [")
 
+    def test_managed_worktrunk_config_needs_no_lock(self):
+        target = self.home / "config.toml"
+        target.symlink_to(self.home / "external.toml")
+        self.invoke(
+            sys.executable,
+            ROOT / "home/activation/seed_toml.py",
+            target,
+            "{}",
+            "--lock",
+        )
+        self.assertTrue(target.is_symlink())
+        self.assertFalse(target.with_suffix(".toml.lock").exists())
+
     def test_ssh_include_is_global_and_unique(self):
         target = self.home / ".ssh/config"
         script = ROOT / "home/activation/ssh-include.sh"
@@ -335,6 +348,34 @@ printf 'tester:x:1000:1000::%s:/bin/bash\\n' "$ACCOUNT"''',
                     ],
                 )
 
+    def test_remote_install_expands_only_on_target(self):
+        self.invoke("git", "init", "-q")
+        (self.home / "systems/x86_64-linux/sample").mkdir(parents=True)
+        self.stub("nix", "echo tester")
+        self.stub("curl", "echo public-key")
+        self.stub(
+            "ssh",
+            """case "$1" in
+          -o) exit 0 ;;
+          -t) echo "$3" > "$HOME/remote"; exit 42 ;;
+          *) exit 1 ;;
+        esac""",
+        )
+        result = self.invoke(
+            "bash",
+            "-c",
+            TASKS["nix:deploy"]["run"],
+            usage_name="sample",
+            usage_host="example",
+            check=False,
+        )
+        self.assertEqual(result.returncode, 42, result.stdout + result.stderr)
+        remote = (self.home / "remote").read_text()
+        self.assertIn("$(id -u)", remote)
+        self.assertIn('"${SUDO[@]}" mkdir', remote)
+        self.assertIn("$(seq 1 30)", remote)
+        self.invoke("bash", "-n", "-c", remote)
+
     def test_linux_activation_uses_managed_home(self):
         self.invoke("git", "init", "-q")
         self.stub("mise", "printf 'tester\\n/home/tester\\n'")
@@ -342,7 +383,7 @@ printf 'tester:x:1000:1000::%s:/bin/bash\\n' "$ACCOUNT"''',
         self.stub("id", 'echo "$CALLER"')
         self.stub("sudo", 'if [[ $1 == -u ]]; then shift 2; exec "$@"; fi')
         for name, body in [
-            ("result/bin/system-manager", 'echo "$1"'),
+            ("result/bin/system-manager", 'echo "$*"'),
             (".hm-result/activate", 'echo "$USER $HOME $HOME_MANAGER_BACKUP_EXT"'),
         ]:
             (self.home / name).parent.mkdir(parents=True)
@@ -353,10 +394,14 @@ printf 'tester:x:1000:1000::%s:/bin/bash\\n' "$ACCOUNT"''',
                     "bash",
                     ROOT / "scripts/switch-linux.sh",
                     "sample",
+                    "--show-trace",
                     "--verbose",
                     CALLER=caller,
                 )
-                self.assertIn("switch", result.stdout.splitlines())
+                self.assertIn(
+                    f"switch --flake {self.home}#sample --sudo --nix-option show-trace true --verbose",
+                    result.stdout.splitlines(),
+                )
                 self.assertIn("tester /home/tester hm_bak", result.stdout.splitlines())
                 builds = (self.home / "builds").read_text().splitlines()
                 self.assertTrue(builds[-2].endswith("#system-manager"))
@@ -379,6 +424,8 @@ printf 'tester:x:1000:1000::%s:/bin/bash\\n' "$ACCOUNT"''',
             (["-r"], [reverse]),
             (["-lt"], [modified, reverse, "-l"]),
             (["-ltr"], [modified, "-l"]),
+            (["-lt", "--reverse"], [modified, "-l"]),
+            (["--", "--reverse"], ["--", "--reverse"]),
             (["-ltI.git"], [modified, reverse, "-lI.git"]),
             (["-lt", "-Ireport"], [modified, reverse, "-l", "-Ireport"]),
             (["--", "-ltr"], ["--", "-ltr"]),
@@ -397,11 +444,21 @@ printf 'tester:x:1000:1000::%s:/bin/bash\\n' "$ACCOUNT"''',
         self.assertEqual(self.invoke(*args, "run", "img").stdout, "run\nimg\n")
         binary = (
             self.home
-            / "opt/container/libexec/container-plugins/container-krun-runtime/bin/container-krun-runtime"
+            / "libexec/container-plugins/container-krun-runtime/bin/container-krun-runtime"
         )
         binary.parent.mkdir(parents=True)
         binary.touch(mode=0o755)
+        default = self.invoke(
+            *args, "run", "img", CONTAINER_DEFAULT_PLATFORM="linux/amd64"
+        )
+        self.assertEqual(default.stdout, "run\nimg\n")
         for tokens, position in [
+            (["run", "--rosetta", "img"], None),
+            (["run", "--platform", "linux/amd64", "img"], None),
+            (["create", "--platform=linux/amd64", "img"], None),
+            (["run", "--arch", "amd64", "img"], None),
+            (["run", "-a=amd64", "img"], None),
+            (["run", "--platform=linux/arm64", "img", "--rosetta"], 1),
             (["run", "img", "--runtime-info"], 1),
             (["--debug", "run", "--rm", "img", "--runtime", "app"], 2),
             (["create", "-e", "X=two words", "img"], 1),

@@ -283,7 +283,8 @@ in
           print -u2 "lab: key setup on $host failed"
           return 1
         }
-        ssh "root@$host"
+        # Give OpenSSH the selected public key to match against agent identities.
+        ssh -o IdentitiesOnly=yes -i =(print -r -- "$pubkey") "root@$host"
       }
 
       # Render the prompt in Zsh itself. Only Git status uses an external

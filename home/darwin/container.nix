@@ -28,7 +28,7 @@ in
         "/opt/homebrew/bin/container"
         "system"
         "start"
-        "--disable-kernel-install"
+        "--enable-kernel-install"
       ];
       RunAtLoad = true;
       StandardOutPath = "${config.home.homeDirectory}/Library/Logs/container-system-start.log";

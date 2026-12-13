@@ -85,7 +85,8 @@ Shell functions defined in `shell.nix`:
 
 `lab` takes the key from `ssh-add -L` (the Bitwarden SSH agent on macOS) and asks
 which to use when the agent holds several. Set `LAB_SSH_PUBKEY` to a `.pub`
-file to use that instead.
+file to use that instead. After setup, the root connection uses the selected
+public key. Its matching private key must be available to the SSH agent.
 
 ## Git Workflow Tools
 
@@ -98,7 +99,9 @@ binary changes. Linux uses the pinned Worktrunk flake package.
 
 The macOS Zsh function in `home/darwin/container.zsh` adds the krun runtime
 to `container run` and `container create` if the plugin executable is present.
-An explicit `--runtime` before the image wins. Arguments after the image
+An explicit `--runtime` before the image wins. Rosetta and amd64 requests
+keep the Apple runtime by default, including amd64 selected through
+`CONTAINER_DEFAULT_PLATFORM`. Arguments after the image
 belong to the application. A missing plugin leaves the CLI default in
 effect. Use `command container` to bypass the function. Bash tasks and
 `rund` call the executable directly.

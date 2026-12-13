@@ -28,6 +28,14 @@ def fill_missing(table, defaults: dict) -> None:
             fill_missing(table[key], value)
 
 
+def _externally_managed(path: Path) -> bool:
+    """Return whether activation must leave an external config alone."""
+    if path.is_symlink() or (path.exists() and not os.access(path, os.W_OK)):
+        print(f"Skipping externally managed config {path}", file=sys.stderr)
+        return True
+    return False
+
+
 def seed(path: Path, defaults: dict, *, lock: bool = False) -> None:
     """Update a writable TOML file atomically, preserving comments and permissions.
 
@@ -40,21 +48,22 @@ def seed(path: Path, defaults: dict, *, lock: bool = False) -> None:
         ValueError: The original or updated document is invalid.
         OSError: The directory or file cannot be read or written.
     """
+    if _externally_managed(path):
+        return
     path.parent.mkdir(parents=True, exist_ok=True)
     with ExitStack() as stack:
         if lock:
             # Worktrunk replaces the config inode, so lock the stable sibling.
             guard = stack.enter_context(path.with_suffix(".toml.lock").open("a+b"))
             fcntl.flock(guard, fcntl.LOCK_EX)
+            # A writer may have replaced the file while we waited.
+            if _externally_managed(path):
+                return
         _seed_file(path, defaults)
 
 
 def _seed_file(path: Path, defaults: dict) -> None:
     """Read and replace the config while the caller holds any required lock."""
-    if path.is_symlink() or (path.exists() and not os.access(path, os.W_OK)):
-        print(f"Skipping externally managed config {path}", file=sys.stderr)
-        return
-
     original = path.read_bytes() if path.exists() else b""
     document = tomlkit.parse(original.decode("utf-8"))
     fill_missing(document, defaults)

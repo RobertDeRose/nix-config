@@ -18,7 +18,7 @@ All tasks are defined in `mise.toml` and are safest to run as
 | Task | Description |
 |------|-------------|
 | `nix:switch` | Apply config on the current machine |
-| `nix:debug` | Apply config with `--show-trace` for debugging |
+| `nix:debug` | Apply config with traces and verbose logging, including the Linux system build |
 | `nix:dry-run` | Dry-run a build target or the current host config |
 | `nix:check-cache` | Check whether a store path exists in configured substituters |
 | `nix:deploy` | Build locally and deploy system config to a remote Linux host |

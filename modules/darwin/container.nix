@@ -7,6 +7,7 @@
   ...
 }:
 let
+  prefix = config.homebrew.prefix;
   # Installs or updates the krun runtime plugin when the Homebrew package
   # differs from what is registered. container-krun-runtime-setup refuses to
   # run as root and asks for sudo itself, so it registers the plugin as the
@@ -18,14 +19,14 @@ let
     PATH=/usr/bin:/bin:/usr/sbin:/sbin
     name=container-krun-runtime
     user=${lib.escapeShellArg username}
-    package="${config.homebrew.prefix}/opt/$name/libexec"
-    container_root="${config.homebrew.prefix}/opt/container"
-    destination="$container_root/libexec/container-plugins/$name"
+    package="${prefix}/opt/$name/libexec"
+    # The formula links to this directory. krun rejects a symlinked parent.
+    destination="${prefix}/libexec/container-plugins/$name"
     trusted="/Library/PrivilegedHelperTools/com.github.robertderose.$name"
     sudoers="/private/etc/sudoers.d/$name-native-vmnet"
     helper_files=(bin/container-krun-vmm-helper lib/libkrun.dylib lib/libkrun.provenance)
 
-    [[ -f "$package/.$name" && -d "$container_root/libexec" ]] || exit 0
+    [[ -f "$package/.$name" && -d "${prefix}/opt/container/libexec" ]] || exit 0
     case "$user" in ''' | *[!A-Za-z0-9._-]*)
       echo "unsupported sudoers user name: $user" >&2
       exit 1
@@ -145,7 +146,7 @@ let
     fi
     if ! plugin_current; then
       echo "registering the container-krun-runtime plugin..." >&2
-      sudo --user="$user" -- "$package/cli/$name-setup" --prefix "$container_root" --no-network >/dev/null
+      sudo --user="$user" -- "$package/cli/$name-setup" --prefix "${prefix}" --no-network >/dev/null
       changed=true
     fi
     if [[ "$changed" == true ]]; then
@@ -157,29 +158,23 @@ in
 {
   # Register Compose after Homebrew installs Container so `container compose`
   # works before the standalone wrapper runs and after Container upgrades.
-  system.activationScripts.postActivation.text =
-    let
-      prefix = config.homebrew.prefix;
-    in
-    lib.mkAfter ''
-      compose_plugin="${prefix}/opt/container-compose-plugin/libexec"
-      compose_link="${prefix}/opt/container/libexec/container-plugins/compose"
-      if [ -x "$compose_plugin/bin/compose" ] && [ -d "${prefix}/opt/container/libexec" ] \
-        && [ ! -e "$compose_link" ] && [ ! -L "$compose_link" ]; then
-        echo "registering the container compose plugin..." >&2
-        # Homebrew can symlink the plugin directory to a shared path that does not exist yet.
-        if ! compose_dir=$(${pkgs.coreutils}/bin/realpath -m "''${compose_link%/compose}") \
-          || ! sudo --user=${lib.escapeShellArg username} -- mkdir -p "$compose_dir" \
-          || ! sudo --user=${lib.escapeShellArg username} -- ${pkgs.coreutils}/bin/ln -sT "$compose_plugin" "$compose_link"; then
-          echo "warning: container compose plugin registration failed" >&2
-        fi
+  system.activationScripts.postActivation.text = lib.mkAfter ''
+    compose_plugin="${prefix}/opt/container-compose-plugin/libexec"
+    compose_link="${prefix}/libexec/container-plugins/compose"
+    if [ -x "$compose_plugin/bin/compose" ] && [ -d "${prefix}/opt/container/libexec" ] \
+      && [ ! -e "$compose_link" ] && [ ! -L "$compose_link" ]; then
+      echo "registering the container compose plugin..." >&2
+      if ! sudo --user=${lib.escapeShellArg username} -- mkdir -p "${prefix}/libexec/container-plugins" \
+        || ! sudo --user=${lib.escapeShellArg username} -- ${pkgs.coreutils}/bin/ln -sT "$compose_plugin" "$compose_link"; then
+        echo "warning: container compose plugin registration failed" >&2
       fi
+    fi
 
-      # Register the krun runtime plugin and its network helper after each
-      # install or upgrade of it or of container; a no-op when both are current.
-      # A failure here should not block the rest of the switch.
-      if ! ${krunRuntimeSetup}; then
-        echo "warning: container-krun-runtime setup failed; run container-krun-runtime-setup" >&2
-      fi
-    '';
+    # Register the krun runtime plugin and its network helper after each
+    # install or upgrade of it or of container; a no-op when both are current.
+    # A failure here should not block the rest of the switch.
+    if ! ${krunRuntimeSetup}; then
+      echo "warning: container-krun-runtime setup failed; run container-krun-runtime-setup --prefix ${prefix}" >&2
+    fi
+  '';
 }
