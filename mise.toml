@@ -696,7 +696,7 @@ if ! ssh -o BatchMode=yes -o ConnectTimeout=5 "$TARGET_HOST" true 2>/dev/null; t
 fi
 
 if ! ssh "$TARGET_HOST" 'command -v nix >/dev/null 2>&1 && command -v nix-store >/dev/null 2>&1'; then
-  echo "==> Nix not found on $TARGET_HOST. Installing upstream Nix..."
+  echo "==> Preparing missing Nix tools on $TARGET_HOST..."
   # Expand commands and arrays only in the remote Bash process.
   bootstrap='set -euo pipefail
 
@@ -716,9 +716,14 @@ if ! command -v nix >/dev/null 2>&1; then
   curl -sSfL https://artifacts.nixos.org/nix-installer | sh -s -- install
 fi
 
+bin=/nix/var/nix/profiles/default/bin
+if [ ! -x "$bin/nix" ] || [ ! -x "$bin/nix-store" ]; then
+  echo "ERROR: Expected nix and nix-store in $bin. Make both available on the SSH PATH and retry." >&2
+  exit 1
+fi
 "${SUDO[@]}" mkdir -p /usr/local/bin
-"${SUDO[@]}" ln -sf /nix/var/nix/profiles/default/bin/nix-store /usr/local/bin/nix-store
-"${SUDO[@]}" ln -sf /nix/var/nix/profiles/default/bin/nix /usr/local/bin/nix
+"${SUDO[@]}" ln -sf "$bin/nix-store" /usr/local/bin/nix-store
+"${SUDO[@]}" ln -sf "$bin/nix" /usr/local/bin/nix
 "${SUDO[@]}" systemctl restart nix-daemon.socket 2>/dev/null || true
 "${SUDO[@]}" systemctl restart nix-daemon.service 2>/dev/null || true
 

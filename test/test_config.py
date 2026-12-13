@@ -3,6 +3,7 @@
 import fcntl
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -348,7 +349,8 @@ printf 'tester:x:1000:1000::%s:/bin/bash\\n' "$ACCOUNT"''',
                     ],
                 )
 
-    def test_remote_install_expands_only_on_target(self):
+    def remote_bootstrap(self):
+        """Capture the deployment command sent to a host missing Nix tools."""
         self.invoke("git", "init", "-q")
         (self.home / "systems/x86_64-linux/sample").mkdir(parents=True)
         self.stub("nix", "echo tester")
@@ -370,11 +372,27 @@ printf 'tester:x:1000:1000::%s:/bin/bash\\n' "$ACCOUNT"''',
             check=False,
         )
         self.assertEqual(result.returncode, 42, result.stdout + result.stderr)
-        remote = (self.home / "remote").read_text()
+        return (self.home / "remote").read_text()
+
+    def test_remote_install_expands_only_on_target(self):
+        remote = self.remote_bootstrap()
         self.assertIn("$(id -u)", remote)
         self.assertIn('"${SUDO[@]}" mkdir', remote)
         self.assertIn("$(seq 1 30)", remote)
-        self.invoke("bash", "-n", "-c", remote)
+        self.invoke("bash", "-n", "-c", shlex.split(remote)[2])
+
+    def test_missing_nix_store_stops_before_linking(self):
+        script = shlex.split(self.remote_bootstrap())[2]
+        script = script.replace("/nix/var/nix/profiles/default/bin", "$HOME")
+        # The isolated PATH contains nix but no nix-store or system commands.
+        self.stub("id", "echo 1000")
+        self.stub("sudo", "[[ $1 == -v ]]")
+        self.stub("curl", "exit 99")
+        result = self.invoke(
+            "/bin/bash", "-c", script, PATH=str(self.home), check=False
+        )
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Expected nix and nix-store", result.stderr)
 
     def test_linux_activation_uses_managed_home(self):
         self.invoke("git", "init", "-q")
@@ -453,6 +471,14 @@ printf 'tester:x:1000:1000::%s:/bin/bash\\n' "$ACCOUNT"''',
         )
         self.assertEqual(default.stdout, "run\nimg\n")
         for tokens, position in [
+            (["run", "--virtualization", "img"], None),
+            (["create", "--network", "demo", "img"], None),
+            (["run", "--network=demo,alias=db", "img"], None),
+            (["run", "--network", "none", "img"], 1),
+            (["create", "--network=none", "--virtualization", "img"], None),
+            (["run", "--network=demo", "--runtime", "custom", "img"], None),
+            (["run", "--label", "--network", "img", "--virtualization"], 1),
+            (["run", "img", "--network=demo"], 1),
             (["run", "--rosetta", "img"], None),
             (["run", "--platform", "linux/amd64", "img"], None),
             (["create", "--platform=linux/amd64", "img"], None),

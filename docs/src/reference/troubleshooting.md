@@ -4,10 +4,12 @@
 
 ### `darwin-rebuild switch` fails on first run
 
-The `activate` task moves the installer’s `/etc/nix/nix.conf` aside before
-the first switch. If nix-darwin reports other unexpected files in `/etc`,
-inspect the listed files and back up the ones you want nix-darwin to manage.
-Retry with `mise run activate <hostname>`.
+On the first switch, `activate` moves the installer’s `/etc/nix/nix.conf`
+and any `/etc/nix/nix.custom.conf` aside. If nix-darwin reports other
+unexpected files in `/etc`, inspect each one. For files you want nix-darwin
+to manage, rename each with a `.before-nix-darwin` suffix, preserving any
+existing backups. A copy leaves the original in the way. Retry with
+`mise run activate <hostname>` once all reported conflicts are resolved.
 
 ### Font names don't match after update
 

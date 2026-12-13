@@ -99,12 +99,17 @@ binary changes. Linux uses the pinned Worktrunk flake package.
 
 The macOS Zsh function in `home/darwin/container.zsh` adds the krun runtime
 to `container run` and `container create` if the plugin executable is present.
-An explicit `--runtime` before the image wins. Rosetta and amd64 requests
-keep the Apple runtime by default, including amd64 selected through
-`CONTAINER_DEFAULT_PLATFORM`. Arguments after the image
-belong to the application. A missing plugin leaves the CLI default in
-effect. Use `command container` to bypass the function. Bash tasks and
-`rund` call the executable directly.
+An explicit `--runtime` before the image wins. The wrapper leaves runtime
+selection to Apple’s CLI for `--virtualization`, Rosetta, amd64 requests
+(including `CONTAINER_DEFAULT_PLATFORM`), and named networks.
+
+`--network none` still allows automatic krun selection. To use krun with
+a named network, verify it uses `container-network-vmnet` in NAT mode with
+`variant=allocationOnly`, then pass `--runtime container-krun-runtime`.
+
+Arguments after the image belong to the application. A missing plugin leaves
+the CLI default in effect. Use `command container` to bypass the function.
+Bash tasks and `rund` call the executable directly.
 
 - macOS adds `/opt/homebrew/bin` and `/opt/homebrew/sbin` to `$PATH`
 - `Esc Esc` uses the Oh My Zsh sudo widget

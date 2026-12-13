@@ -9,7 +9,7 @@ container() {
   emulate -L zsh
   local -i i
   local -a global_opts=()
-  local platform="" arch=""
+  local platform="" arch="" option
   local plugin="$HOMEBREW_PREFIX/libexec/container-plugins/container-krun-runtime"
   if [[ $1 == --debug ]]; then
     global_opts=("$1")
@@ -19,18 +19,24 @@ container() {
     # Stop at the image. Skip values as a unit so a label, environment value
     # or application argument named --runtime cannot select the runtime.
     for ((i = 2; i <= $#; i++)); do
-      case "${argv[i]}" in
-        --runtime | --runtime=* | --rosetta)
+      option=${argv[i]}
+      if [[ $option == --network ]]; then
+        option="--network=${argv[++i]}"
+      fi
+      case "$option" in
+        # A network name alone cannot establish krun's allocationOnly requirement.
+        --network=none) ;;
+        --runtime | --runtime=* | --rosetta | --virtualization | --network=*)
           command container "${global_opts[@]}" "$@"
           return
           ;;
         --) break ;;
         --platform) platform=${argv[++i]} ;;
-        --platform=*) platform=${argv[i]#*=} ;;
+        --platform=*) platform=${option#*=} ;;
         --arch | -a) arch=${argv[++i]} ;;
-        --arch=* | -a=*) arch=${argv[i]#*=} ;;
+        --arch=* | -a=*) arch=${option#*=} ;;
         -?=* | --*=*) ;;
-        --debug | --interactive | --tty | --detach | --init | --no-dns | --read-only | --rm | --remove | --ssh | --virtualization) ;;
+        --debug | --interactive | --tty | --detach | --init | --no-dns | --read-only | --rm | --remove | --ssh) ;;
         -[itd]*) ;;
         -*) ((i++)) ;;
         *) break ;;
