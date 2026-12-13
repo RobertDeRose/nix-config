@@ -1,5 +1,6 @@
 """Regression tests using disposable homes and local checkouts."""
 
+import fcntl
 import json
 import os
 import shutil
@@ -83,6 +84,36 @@ class ConfigTest(unittest.TestCase):
                     self.assertIn("# keep", first)
                 self.invoke(*args)
                 self.assertEqual(target.read_text(), first)
+
+    def test_worktrunk_seed_waits_for_save(self):
+        target = self.home / "config.toml"
+        target.write_text("# existing settings\n")
+        with target.with_suffix(".toml.lock").open("a+") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            with subprocess.Popen(
+                [
+                    sys.executable,
+                    ROOT / "home/activation/seed_toml.py",
+                    target,
+                    '{"skip-shell-integration-prompt":true}',
+                    "--lock",
+                ],
+                env=self.env,
+            ) as process:
+                try:
+                    with self.assertRaises(subprocess.TimeoutExpired):
+                        process.wait(timeout=0.5)
+                    saved = self.home / "save.toml"
+                    saved.write_text(
+                        '[projects.example]\nworktree-path = "../example"\n'
+                    )
+                    saved.replace(target)
+                finally:
+                    fcntl.flock(lock, fcntl.LOCK_UN)
+                self.assertEqual(process.wait(timeout=5), 0)
+        settings = tomllib.loads(target.read_text())
+        self.assertEqual(settings["projects"]["example"]["worktree-path"], "../example")
+        self.assertTrue(settings["skip-shell-integration-prompt"])
 
     def test_invalid_toml_and_external_links_survive(self):
         target = self.home / "config.toml"

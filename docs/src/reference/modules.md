@@ -70,6 +70,10 @@ The shared entry point enables Worktrunk. Activation fills in missing
 `skip-commit-generation-prompt` and `skip-shell-integration-prompt` keys with
 `true` in `$XDG_CONFIG_HOME/worktrunk/config.toml` (normally under `~/.config`).
 
+Activation holds Worktrunk’s `config.toml.lock` from the initial read through
+replacement so a concurrent Worktrunk save is preserved. Compose runs without
+this lock.
+
 Worktrunk and Compose share `home/activation/seed_toml.py`. It fills missing
 keys in the intended table and preserves comments and explicit values.
 Activation leaves external symlinks and read-only files alone. Fix invalid

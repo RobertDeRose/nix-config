@@ -8,7 +8,10 @@
   ...
 }:
 let
-  seedToml = pkgs.callPackage ../activation/seed-toml.nix { inherit lib; };
+  seedToml = pkgs.callPackage ../activation/seed-toml.nix {
+    inherit lib;
+    worktrunkLock = true;
+  };
 in
 {
   imports = [
