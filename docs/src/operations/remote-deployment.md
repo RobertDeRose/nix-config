@@ -23,10 +23,21 @@ remote machine.
 
 ## Prerequisites
 
-- The remote host must have Nix installed
+- The remote account needs root or sudo access.
 - SSH access with key-based authentication
 - The local machine must be able to build `aarch64-linux` or `x86_64-linux`
   derivations (via the configured Linux builder or another remote builder)
+
+## Remote Nix setup
+
+If either `nix` or `nix-store` is missing from the SSH session’s `PATH`,
+the task runs a Bash setup script on the remote host. It uses `curl` to
+install upstream Nix only when `nix` itself is missing.
+
+If only `nix-store` is missing, setup skips the installer. In either case,
+setup checks for both executables in `/nix/var/nix/profiles/default/bin`
+before linking them into `/usr/local/bin`. For a nonstandard installation,
+make both commands available on the noninteractive SSH `PATH` before retrying.
 
 ## SSH Key Setup
 

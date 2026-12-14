@@ -24,6 +24,7 @@
 - [Remote Deployment](./operations/remote-deployment.md)
 - [Linux Builder](./operations/linux-builder.md)
 - [Apple Container Testing](./operations/apple-container-testing.md)
+- [Tart macOS Testing](./operations/tart-testing.md)
 
 ## Reference
 

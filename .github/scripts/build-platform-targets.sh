@@ -105,6 +105,11 @@ prepare_host_user() {
   fi
 }
 
+# Stage a template host so an empty platform still exercises the cache build.
+# Globals:
+#   SYSTEM, CACHE_REFRESH_FULLNAME, CACHE_REFRESH_EMAIL, CACHE_REFRESH_GITHUB_USERNAME
+# Outputs:
+#   Generated hostname on stdout and progress on stderr.
 generate_host() {
   local os hostname user fullname email github_username host_dir
 
@@ -136,7 +141,7 @@ EOF
 }
 
 case "$SYSTEM" in
-  aarch64-darwin | x86_64-darwin | aarch64-linux | x86_64-linux)
+  aarch64-darwin | aarch64-linux | x86_64-linux)
     ;;
 
   *)
@@ -146,7 +151,7 @@ case "$SYSTEM" in
 esac
 
 case "$SYSTEM" in
-  aarch64-darwin | x86_64-darwin)
+  aarch64-darwin)
     read_hosts "hosts/$SYSTEM"
 
     if [ "${#hosts[@]}" -eq 0 ]; then

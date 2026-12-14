@@ -2,7 +2,6 @@
 # macOS home-manager entry point.
 # Imports shared config + macOS-specific modules.
 {
-  username,
   pkgs,
   lib,
   ...
@@ -10,26 +9,18 @@
 {
   imports = [
     ./common
-    ./common/ghostty.nix
-    ./common/zed.nix
+    ./darwin/container.nix
+    ./darwin/ghostty.nix
     ./darwin/ssh.nix
+    ./darwin/zed.nix
   ];
-
-  home.homeDirectory = "/Users/${username}";
 
   programs.worktrunk = {
     # Homebrew's opt symlink is stable across formula upgrades; avoid the
     # `brew --prefix` subprocess in every interactive shell.
     enableZshIntegration = lib.mkForce false;
     package = pkgs.writeShellScriptBin "worktrunk" ''
-      for wt in /opt/homebrew/opt/worktrunk/bin/wt /usr/local/opt/worktrunk/bin/wt; do
-        if [ -x "$wt" ]; then
-          exec "$wt" "$@"
-        fi
-      done
-
-      echo "worktrunk wrapper: Homebrew worktrunk not found" >&2
-      exit 127
+      exec /opt/homebrew/opt/worktrunk/bin/wt "$@"
     '';
   };
 
@@ -58,6 +49,8 @@
     fi
   '';
 
+  home.file.".claude/CLAUDE.md".text = lib.mkAfter (builtins.readFile ../dotfiles/claude/darwin.md);
+
   fonts.fontconfig.enable = true;
 
   # Finder Quick Actions — right-click a folder to open in a terminal
@@ -68,10 +61,6 @@
     };
     "Library/Services/Open in cmux.workflow" = {
       source = ../files/workflows + "/Open in cmux.workflow";
-      recursive = true;
-    };
-    "Library/Services/Open in iTerm2.workflow" = {
-      source = ../files/workflows + "/Open in iTerm2.workflow";
       recursive = true;
     };
   };

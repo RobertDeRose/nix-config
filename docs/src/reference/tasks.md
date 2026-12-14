@@ -7,10 +7,10 @@ All tasks are defined in `mise.toml` and are safest to run as
 
 | Task | Description |
 |------|-------------|
-| `nix:init` | Full bootstrap pipeline (install nix, add host, activate) |
-| `add-host` | Scaffold a host from template, branch, and commit |
+| `nix:init` | Full bootstrap pipeline (`install-nix`, then `add-host`, then `activate`) |
+| `add-host` | Create missing host files and commit outside CI (hidden) |
 | `install-nix` | Install upstream Nix if missing (hidden) |
-| `github-auth` | Authenticate with GitHub CLI (hidden) |
+| `hm-user` | Validate the Linux account and home before a local switch (hidden) |
 | `activate` | Activate a host config, eval-only in CI (hidden) |
 
 ## Day-to-Day
@@ -18,7 +18,7 @@ All tasks are defined in `mise.toml` and are safest to run as
 | Task | Description |
 |------|-------------|
 | `nix:switch` | Apply config on the current machine |
-| `nix:debug` | Apply config with `--show-trace` for debugging |
+| `nix:debug` | Apply config with traces and verbose logging, including the Linux system build |
 | `nix:dry-run` | Dry-run a build target or the current host config |
 | `nix:check-cache` | Check whether a store path exists in configured substituters |
 | `nix:deploy` | Build locally and deploy system config to a remote Linux host |
@@ -34,21 +34,16 @@ All tasks are defined in `mise.toml` and are safest to run as
 | `nix:gc` | Garbage-collect unused store entries across the machine |
 | `nix:gcroot` | List auto GC roots |
 | `nix:fmt` | Format all `.nix` files with the configured formatter |
-| `nix:trust` | Add current user to Nix trusted-users |
+| `nix:trust` | Repair: add current user to Nix trusted-users (not part of `nix:init`) |
 | `nix:uninstall` | Fully uninstall Nix from the system |
 
-## iTerm2
-
-| Task | Description |
-|------|-------------|
-| `iterm:export` | Re-export iTerm2 preferences plist |
-
-## Apple Container Tests (macOS only)
+## Disposable guest tests (Apple Silicon only)
 
 | Task | Description |
 |------|-------------|
 | `test:image` | Build the Apple Container Linux test image (hidden) |
 | `test:bootstrap` | Run Linux bootstrap validation in an Apple container |
+| `test:bootstrap:macos` | [Bootstrap a logged-out Mac over SSH in Tart](../operations/tart-testing.md) |
 | `test:deploy` | Run Apple Container remote deployment validation |
 
 ## Documentation
@@ -57,6 +52,3 @@ All tasks are defined in `mise.toml` and are safest to run as
 |------|-------------|
 | `docs:build` | Build the mdBook documentation site |
 | `docs:serve` | Serve docs locally with hot-reload |
-
-Hidden helper tasks also exist for bootstrap flow: `install-nix`,
-`github-auth`, `add-host`, and `activate`.

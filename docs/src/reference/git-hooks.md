@@ -1,7 +1,9 @@
 # Git Hooks
 
 This repo uses [hk](https://hk.jdx.dev/) for pre-commit and lint checks.
-Configuration lives in `hk.pkl` (Pkl language).
+Configuration lives in `hk.pkl`. Its global exclusion for `mise.toml` also
+excludes the embedded task scripts. Run `bash test/run.sh` to exercise
+bootstrap, platform checks and activation logic in temporary directories.
 
 ## Setup
 
@@ -34,8 +36,6 @@ hk fix -a
 | `tombi` | `**/*.toml` | Lint TOML files |
 | `actionlint` | `.github/workflows/*.yml` | Lint GitHub Actions |
 | `shellcheck` | `**/*.sh` | Lint shell scripts |
-| `mise-fmt` | `mise.toml` | Format the mise config |
-| `mise` | `mise.toml` | Validate mise task definitions |
 
 ### Security & Hygiene
 
@@ -44,10 +44,9 @@ hk fix -a
 | `detect-private-key` | Catch accidentally committed private keys |
 | `check-merge-conflict` | Detect merge conflict markers |
 | `check-added-large-files` | Prevent large file commits |
-| `check_byte_order_marker` | Detect UTF-8 BOM |
+| `byte_order_marker` | Detect UTF-8 BOM |
 | `check_case_conflict` | Detect case-only filename conflicts |
 | `check_executables_have_shebangs` | Ensure executable files have shebangs |
-| `check-exec-shebangs` | Alternate executable shebang check alias |
 | `check_symlinks` | Validate symlink targets exist |
 
 ### Whitespace

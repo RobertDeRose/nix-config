@@ -1,30 +1,35 @@
 # Apple Container Testing
 
-[Apple Container](https://developer.apple.com/documentation/containerization)
-provides a way to test Linux configurations from macOS before deploying to
-real servers.
+Run `bash test/run.sh` for local regression tests. They use temporary homes
+and checkouts and require Nix. They do not start guests or activate systems.
 
-## Tasks
+The end-to-end tasks require Apple Container on an Apple Silicon Mac. They
+build `test/Containerfile`, start a uniquely named Ubuntu guest with systemd
+in the foreground using `--rm`, and stop it when the test finishes or fails.
+If stopping and deleting the guest both fail, the task releases the attached
+client, retries deletion and preserves the test result. Check the guest name
+in the warning with `container list --all` to confirm cleanup.
+The Bash tasks use the installed CLI directly, independent of the interactive
+Zsh runtime selection.
+
+## Bootstrap
 
 ```bash
-# Run the Linux bootstrap flow in a clean Apple container
 mise run test:bootstrap
 ```
 
-## How It Works
+This test downloads `bootstrap.sh` from the current branch on the GitHub
+`origin` and passes that repository and branch to the installer. Push the
+branch before running it. Changes and commits that exist only locally are
+excluded. The guest runs a real bootstrap as `tester`.
 
-The bootstrap test recreates a systemd-capable Ubuntu Apple container,
-configures a disposable `tester` account, and runs the pushed branch through
-the real bootstrap entrypoint:
+## Deployment
 
 ```bash
-curl -sSfL https://raw.githubusercontent.com/<owner>/<repo>/<branch>/bootstrap.sh | bash -s -- <test-hostname>
+mise run test:deploy
 ```
 
-Uncommitted changes and local commits that have not been pushed to `origin` are
-warned about and are not exercised by `test:bootstrap`.
-
-## When to Use
-
-- Testing changes to `modules/linux/system.nix` before deploying to production
-- Verifying the bootstrap script works on a clean Ubuntu installation
+This test stages a local copy and deploys to the disposable guest. It needs
+an ARM Linux builder and the local `~/.ssh/id_ed25519` key pair. Only the
+public key is copied into the guest. The test updates the local known-hosts
+entry for the guest address.

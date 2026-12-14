@@ -1,9 +1,9 @@
 # home/common/git.nix
 # Cross-platform git configuration.
 {
+  config,
   lib,
   pkgs,
-  username,
   useremail,
   fullname,
   ...
@@ -21,7 +21,10 @@
   home.file.".config/git/allowed_signers".text =
     "${useremail} ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMh0unYuO0QLZdrqlTx63N1NwoIpwt4BfGwQVkYbOikA";
 
-  programs.difftastic.git.enable = !pkgs.stdenv.hostPlatform.isDarwin;
+  programs.difftastic = {
+    enable = pkgs.stdenv.hostPlatform.isLinux;
+    git.enable = true;
+  };
 
   programs.git = {
     enable = true;
@@ -90,5 +93,13 @@
     gitCredentialHelper.enable = true;
   };
 
-  programs.lazygit.enable = true;
+  # Let gh create a writable config so `gh auth login` can update it.
+  xdg.configFile."gh/config.yml".enable = false;
+  # Home Manager cleans up the previous generation's link in linkGeneration.
+  home.activation.ghConfig = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
+    ghConfigDir=${lib.escapeShellArg "${config.xdg.configHome}/gh"}
+    if [[ ! -e "$ghConfigDir/config.yml" && ! -L "$ghConfigDir/config.yml" ]]; then
+      run env GH_CONFIG_DIR="$ghConfigDir" ${lib.getExe config.programs.gh.package} config set git_protocol ssh
+    fi
+  '';
 }
