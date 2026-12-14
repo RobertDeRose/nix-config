@@ -101,6 +101,10 @@ hk check -a
 # Run isolated regression tests
 bash test/run.sh
 
+# Test the pushed branch in a disposable guest on Apple Silicon
+mise run test:bootstrap        # Linux via Apple Container
+mise run test:bootstrap:macos  # macOS via Tart
+
 # Update all flake inputs, or one input
 mise run nix:up
 mise run nix:up nixpkgs

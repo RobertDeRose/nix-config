@@ -37,12 +37,13 @@ All tasks are defined in `mise.toml` and are safest to run as
 | `nix:trust` | Repair: add current user to Nix trusted-users (not part of `nix:init`) |
 | `nix:uninstall` | Fully uninstall Nix from the system |
 
-## Apple Container Tests (macOS only)
+## Disposable guest tests (Apple Silicon only)
 
 | Task | Description |
 |------|-------------|
 | `test:image` | Build the Apple Container Linux test image (hidden) |
 | `test:bootstrap` | Run Linux bootstrap validation in an Apple container |
+| `test:bootstrap:macos` | [Bootstrap a logged-out Mac over SSH in Tart](../operations/tart-testing.md) |
 | `test:deploy` | Run Apple Container remote deployment validation |
 
 ## Documentation

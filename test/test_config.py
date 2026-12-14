@@ -509,6 +509,83 @@ printf 'tester:x:1000:1000::%s:/bin/bash\\n' "$ACCOUNT"''',
                     self.invoke(*args, *tokens).stdout.splitlines(), expected
                 )
 
+    def test_tart_rejects_gui_login(self):
+        self.stub("uname", "echo Darwin")
+        self.stub("id", "if [[ $1 == -un ]]; then echo admin; else echo 501; fi")
+        self.stub("launchctl", "[[ $1 == print && $2 == gui/501 ]]")
+        self.stub("sudo", "exit 42")
+        result = self.invoke(
+            "bash",
+            ROOT / "test/macos-guest.sh",
+            REPO="example/config",
+            BRANCH="feature/mac",
+            host="sample",
+            check=False,
+        )
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("GUI session", result.stderr)
+
+    def test_tart_bootstrap_lifecycle(self):
+        self.invoke("git", "init", "-q", "-b", "feature/mac")
+        self.invoke(
+            "git", "remote", "add", "origin", "https://github.com/example/config"
+        )
+        self.invoke(
+            "git",
+            "-c",
+            "user.name=Tester",
+            "-c",
+            "user.email=test@example.com",
+            "commit",
+            "--allow-empty",
+            "-qm",
+            "fixture",
+        )
+        self.invoke("git", "update-ref", "refs/remotes/origin/feature/mac", "HEAD")
+        (self.home / "test").symlink_to(ROOT / "test")
+        (self.home / "bootstrap.sh").symlink_to(ROOT / "bootstrap.sh")
+        self.stub("uname", "if [[ $1 == -s ]]; then echo Darwin; else echo arm64; fi")
+        self.stub("uuidgen", "echo TEST")
+        self.stub("ssh-keygen", 'touch "${!#}" "${!#}.pub"')
+        self.stub(
+            "tart",
+            """echo "$1" >> "$HOME/events"
+case $1 in
+  run) echo $$ > "$HOME/pid"; exec sleep 12 ;;
+  exec) test -e "$HOME/pid" ;;
+  ip) echo 192.0.2.1 ;;
+  stop) kill "$(cat "$HOME/pid")"; rm "$HOME/pid" ;;
+  delete) test "$2" = nix-test-test ;;
+esac""",
+        )
+        self.stub(
+            "ssh",
+            """test -e "$HOME/pid" || exit 1
+if [[ ${!#} == -s ]]; then
+  cat > "$HOME/guest"
+  exit "$RESULT"
+fi""",
+        )
+        for status in (0, 42):
+            events = self.home / "events"
+            events.write_text("")
+            result = self.invoke(
+                "bash",
+                "test/bootstrap-macos.sh",
+                "sample",
+                RESULT=str(status),
+                check=False,
+            )
+            self.assertEqual(result.returncode, status, result.stderr)
+            calls = events.read_text().splitlines()
+            self.assertEqual(calls.count("run"), 2)
+            self.assertEqual(calls.count("stop"), 2)
+            self.assertEqual(calls[-1], "delete")
+            guest = (self.home / "guest").read_text()
+            self.assertIn("REPO=example/config BRANCH=feature/mac", guest)
+            self.assertIn("host=sample", guest)
+            self.invoke("bash", "-n", "guest")
+
     def test_container_cleanup_and_status(self):
         self.stub("uuidgen", "echo EXAMPLE-ID")
         self.stub(

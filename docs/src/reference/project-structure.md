@@ -9,7 +9,7 @@
 ├── hk.pkl                     # Pre-commit hook config (Pkl language)
 │
 ├── scripts/switch-linux.sh    # Shared local Linux activation
-├── test/                      # Regression suite and disposable guest helper
+├── test/                      # Regression suite and disposable Linux and macOS guests
 ├── dotfiles/
 │   ├── claude/                # Shared and macOS-only Claude instructions
 │   └── starship/maison.toml   # Starship prompt settings
