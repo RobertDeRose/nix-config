@@ -137,8 +137,13 @@ include:
 - a named network
 - an option that the function does not know
 
-The last case covers options added by newer CLI versions. To use krun with them,
-add them to the option lists in `container.zsh`, or pass
+It does the same for a downloaded image that has no arm64 version. It cannot
+check an image that is not downloaded yet. If that image is amd64-only, krun
+reports that it does not support Rosetta after the download. Run the command
+again, or pass `--platform linux/amd64` the first time.
+
+Unknown options are usually ones added by newer CLI versions. To use krun with
+them, add them to the option lists in `container.zsh`, or pass
 `--runtime container-krun-runtime` yourself.
 
 `--network none` still allows automatic krun selection. To use krun with

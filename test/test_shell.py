@@ -70,6 +70,39 @@ class ContainerTest(FixtureTestCase):
         )
         self.assertEqual(result.stdout, "run\nimg\n")
 
+    def test_image_platforms_select_runtime(self):
+        self._install_krun()
+        self.stub(
+            "container",
+            """
+            if [[ $1 != image ]]; then
+              printf "%s\\n" "$@"
+              exit
+            fi
+            [[ $3 != missing ]] || exit 1
+            jq -n --arg names "$3" \
+              '[{variants: [$names / "," | .[] | {platform: {architecture: .}}]}]'
+            """,
+        )
+        for default, image, krun in [
+            ("", "amd64,unknown", False),
+            ("", "amd64,arm64", True),
+            ("", "arm64", True),
+            ("", "missing", True),
+            ("linux/arm64", "amd64", False),
+            ("linux/amd64", "amd64,arm64", False),
+        ]:
+            for separator in ([], ["--"]):
+                with self.subTest(default=default, image=image, separator=separator):
+                    tokens = [*separator, image, "amd64"]
+                    result = self.invoke(
+                        *CONTAINER, "run", *tokens, CONTAINER_DEFAULT_PLATFORM=default
+                    )
+                    self.assertEqual(
+                        result.stdout.splitlines(),
+                        ["run", *(KRUN if krun else []), *tokens],
+                    )
+
     def test_argument_boundaries(self):
         self._install_krun()
         for tokens, position in [
@@ -86,6 +119,8 @@ class ContainerTest(FixtureTestCase):
             (["create", "--platform=linux/amd64", "img"], None),
             (["run", "--arch", "amd64", "img"], None),
             (["run", "-a=amd64", "img"], None),
+            (["run", "--arch", "x86-64", "img"], None),
+            (["run", "--platform=linux/x86_64", "img"], None),
             (["run", "--platform=linux/arm64", "img", "--rosetta"], 1),
             (["run", "img", "--runtime-info"], 1),
             (["--debug", "run", "--rm", "img", "--runtime", "app"], 2),

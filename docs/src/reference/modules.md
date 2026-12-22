@@ -149,7 +149,8 @@ Activation sets `skip-commit-generation-prompt` and
 `skip-shell-integration-prompt` to `true` in
 `$XDG_CONFIG_HOME/worktrunk/config.toml` (normally under `~/.config`) if they are
 missing. It holds Worktrunk's `config.toml.lock` during the update, so a
-concurrent Worktrunk save is preserved.
+concurrent save by a command that takes the lock is preserved.
+`wt config update` does not take it, so do not run that during a switch.
 
 ### `home/common/herdr.nix`
 

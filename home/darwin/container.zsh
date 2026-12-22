@@ -28,7 +28,7 @@ container() {
   )
   local -a original=("$@") global_options=()
   local plugin="$HOMEBREW_PREFIX/libexec/container-plugins/container-krun-runtime"
-  local option name value letter platform="" arch=""
+  local option name value letter image platform="" arch=""
   local -i i
 
   if [[ $1 == --debug ]]; then
@@ -74,9 +74,23 @@ container() {
     fi
   done
 
-  # Apple also enables Rosetta implicitly for amd64 on Apple Silicon.
-  case "/${platform:-${arch:-${CONTAINER_DEFAULT_PLATFORM:-}}}/" in
-    */amd64/* | */x86_64/*) command container "${original[@]}" ;;
+  platform=${platform:-$arch}
+  if [[ -z $platform ]]; then
+    # Apple runs an image's only platform, even if the default names another.
+    # The CLI cannot list the platforms of an image that is not downloaded yet.
+    image=${argv[i]}
+    [[ $image == -- ]] && image=${argv[i + 1]}
+    if command container image inspect "$image" 2> /dev/null |
+      jq -e 'all(.[].variants[]; .platform.architecture != "arm64")' &> /dev/null; then
+      platform=amd64
+    else
+      platform=${CONTAINER_DEFAULT_PLATFORM:-}
+    fi
+  fi
+
+  # Apple enables Rosetta for amd64 on Apple Silicon, which krun rejects.
+  case "/$platform/" in
+    */amd64/* | */x86_64/* | */x86-64/*) command container "${original[@]}" ;;
     *) command container "${global_options[@]}" "$1" --runtime container-krun-runtime "${@:2}" ;;
   esac
 }
