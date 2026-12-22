@@ -12,14 +12,33 @@ by keeping the template import and setting an explicit priority.
 { darwinHost, lib, ... }:
 {
   imports = [ (import darwinHost ./.) ];
-  homebrew.brews = [ "mosquitto" ];
+  homebrew.brews = [ "ffmpeg" ];
   system.defaults.dock.autohide = lib.mkForce false;
 }
 ```
 
-Keep `workMac` in the imports of a work Mac. It already provides Mosquitto and
-the [Linux builder](../operations/linux-builder.md). The template for other
-Macs includes neither.
+Keep `workMac` in the imports of a work Mac. It provides the work
+[Dock apps, services and home settings](../reference/modules.md#modulesdarwinwork-macnix).
+The template for other Macs leaves it out.
+
+### Dock apps
+
+The shared Dock apps come in ordered groups, so a host can place its own apps
+between them with `lib.mkOrder`. A plain list joins the default group.
+
+| Order | Apps |
+|-------|------|
+| 1000 (default) | ChatGPT through Mail |
+| 1100 | Outlook and Teams, from `workMac` |
+| 1200 | Messages |
+| 1300 | Cisco Secure Client, from `workMac` |
+| 1400 | Siri AI and System Settings |
+
+```nix
+system.defaults.dock.persistent-apps = lib.mkOrder 1250 [
+  "/Applications/Example.app"
+];
+```
 
 ## User settings
 

@@ -12,16 +12,20 @@ entries automatically.
 ```
 hosts/
 └── aarch64-darwin/
-    └── USMBDEROSER/        ← auto-discovered as darwinConfigurations.USMBDEROSER
+    └── <hostname>/         ← auto-discovered as darwinConfigurations.<hostname>
         ├── default.nix     ← system config (required)
-        └── user.nix        ← user identity (required)
+        ├── user.nix        ← user identity (required)
+        └── home.nix        ← per-host HM overrides (optional)
 ```
 
-The template imports `darwinHost` with the host directory. The flake supplies
-the path to `modules/darwin/host.nix` through easy-hosts. This module loads
-`user.nix` for both system and Home Manager settings and imports `home.nix`
-when present. Both work Macs import `workMac` as well. This keeps shared
-modules outside the discovery tree.
+easy-hosts copies `hosts/` to its own store path, so a host cannot import
+modules by a relative path such as `../../modules`. The flake passes the shared
+modules as arguments instead:
+
+- `darwinHost` is `modules/darwin/host.nix`. Every host imports it with its own
+  directory, as in the template. It loads `user.nix` for both system and Home
+  Manager settings and imports `home.nix` when present.
+- `workMac` is `modules/darwin/work-mac.nix`, the profile that work Macs import.
 
 ## Linux Hosts (custom discovery)
 

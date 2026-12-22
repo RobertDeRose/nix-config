@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+#MISE description="Build the Apple Container Linux test image"
+#MISE hide=true
+#MISE quiet=true
+set -euo pipefail
+
+source test/lib.sh
+
+echo "==> Building Linux test image $TEST_IMAGE..."
+container build -f test/Containerfile -t "$TEST_IMAGE" .

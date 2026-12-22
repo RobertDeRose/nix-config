@@ -1,4 +1,3 @@
-# home/common/htop.nix
 # Cross-platform htop configuration.
 { config, ... }:
 {

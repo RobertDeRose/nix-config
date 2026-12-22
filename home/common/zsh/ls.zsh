@@ -1,8 +1,11 @@
+# Another plugin's `ls` alias would expand in the definition below and break it.
 unalias ls 2> /dev/null || true
 
-# Translate BSD time sorting to eza, where -t takes a timestamp field.
+# Translate BSD ls sorting flags to eza, where -t takes a timestamp field.
+# Unlike BSD ls, long listings (-l, --long) sort by modification time with the
+# oldest first, so the newest files end up next to the prompt.
 # Arguments:
-#   eza arguments, with -lt for newest first and -ltr for oldest first.
+#   eza arguments. -t sorts newest first, and -r or --reverse reverses the order.
 # Returns:
 #   The exit status of eza.
 ls() {

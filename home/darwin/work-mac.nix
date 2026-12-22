@@ -1,5 +1,10 @@
 # Work MacBook tools, aliases and workspace identity.
-{ config, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 {
   home.packages = with pkgs; [ azure-cli ];
 
@@ -9,6 +14,8 @@
     personal = "cd ~/workspace/personal";
     apollo = "cd ~/workspace/checkpoint/apollo";
   };
+
+  programs.zsh.initContent = lib.mkOrder 980 (builtins.readFile ./lab.zsh);
 
   programs.ssh = {
     enable = true;
@@ -41,9 +48,10 @@
   };
 
   # ── Personal git identity for ~/workspace/personal/ repos ───────────────
-  # The conditional include is in home/common/git.nix; this just creates the file.
-  home.file."workspace/personal/.gitconfig".text = ''
-    [user]
-        email = RobertDeRose@users.noreply.github.com
-  '';
+  programs.git.includes = [
+    {
+      condition = "gitdir:~/workspace/personal/";
+      contents.user.email = "RobertDeRose@users.noreply.github.com";
+    }
+  ];
 }

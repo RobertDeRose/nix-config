@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+#MISE description="Activate host config (evaluate-only in CI)"
+#MISE depends=["install-nix"]
+#MISE hide=true
+#MISE quiet=true
+#MISE raw=true
+#USAGE arg "[hostname]" help="Hostname to activate"
+set -euo pipefail
+source scripts/lib.sh
+
+repo="$(git rev-parse --show-toplevel)"
+host="${usage_hostname:-$(hostname -s)}"
+export_github_token
+load_nix_profile
+
+# The installer might have started the daemon before it wrote trusted-users.
+if [[ $(uname -s) == Linux ]]; then
+  restart_nix_daemon
+fi
+
+if [[ ${CI:-false} == true ]]; then
+  echo "==> Validating configuration for '$host'..."
+  targets=("$(system_attribute "$host")")
+  if [[ $(uname -s) == Linux ]]; then
+    targets+=("homeConfigurations.$host.activationPackage")
+  fi
+  for target in "${targets[@]}"; do
+    if [[ $(nix eval "${NIX_FLAGS[@]}" --raw "$repo#$target.type") != derivation ]]; then
+      echo "ERROR: $target does not evaluate to a derivation." >&2
+      exit 1
+    fi
+  done
+  echo "CI detected: Evaluation successful. Skipping build and activation steps."
+  exit 0
+fi
+
+echo "==> Deploying configuration for '$host'..."
+bash "$repo/scripts/switch-$(uname -s | tr '[:upper:]' '[:lower:]').sh" "$host"
+
+# Suggest pushing the host branch to origin after a successful activation.
+branch="$(git rev-parse --abbrev-ref HEAD 2> /dev/null || true)"
+if [[ $branch == host/* ]] && ! git rev-parse --verify "origin/$branch" &> /dev/null; then
+  echo ""
+  echo "==> Activation successful! To push this host branch to origin, run:"
+  echo "    git push -u origin $branch"
+fi

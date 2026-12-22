@@ -1,4 +1,3 @@
-# modules/darwin/fonts.nix
 # System-wide font packages installed via nix-darwin.
 { pkgs, ... }:
 {

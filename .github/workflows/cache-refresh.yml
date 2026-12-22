@@ -13,29 +13,33 @@ env:
   CACHE_REFRESH_EMAIL: ci@localhost
   CACHE_REFRESH_FULLNAME: CI User
   CACHE_REFRESH_GITHUB_USERNAME: ${{ github.repository_owner }}
-  CACHIX_PUBLIC_KEY: robertderose.cachix.org-1:LGSby4A1Kg1W19IC5AoB3oGhLSgfg1x3j2GF0Ve2hKM=
-  NIXOS_CACHE_KEY: cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=
-  NIX_COMMUNITY_KEY: nix-community.cachix.org-1:mB9FSh9qf2dCimDSUo8Zy7bkq5CX+/rkCWyvRCYg3Fs=
-  NUMTIDE_KEY: niks3.numtide.com-1:DTx8wZduET09hRmMtKdQDxNNthLQETkc/yaX7M4qK0g=
 
 jobs:
   update-lock:
     runs-on: ubuntu-latest
     outputs:
       lock_changed: ${{ steps.lock_diff.outputs.changed }}
+      nix_config: ${{ steps.nix_config.outputs.value }}
 
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
 
+      # The runners build before any managed system config applies these caches.
+      - id: nix_config
+        name: Read the managed binary caches
+        run: |
+          source scripts/lib.sh
+          settings="$(cache_nix_conf)"
+          {
+            echo "value<<EOF"
+            echo "experimental-features = nix-command flakes"
+            echo "$settings"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
       - uses: cachix/install-nix-action@ab739621df7a23f52766f9ccc97f38da6b7af14f # v31.10.5
         with:
-          extra_nix_config: |
-            # Keep these cache settings in sync with modules/common/cache.nix and
-            # tasks.install-nix in mise.toml; this workflow needs them before any
-            # managed system config is evaluated.
-            experimental-features = nix-command flakes
-            extra-substituters = https://robertderose.cachix.org https://cache.numtide.com https://cache.nixos.org https://nix-community.cachix.org
-            extra-trusted-public-keys = ${{ env.NIXOS_CACHE_KEY }} ${{ env.NIX_COMMUNITY_KEY }} ${{ env.NUMTIDE_KEY }} ${{ env.CACHIX_PUBLIC_KEY }}
+          extra_nix_config: ${{ steps.nix_config.outputs.value }}
 
       - name: Update flake inputs
         run: nix flake update
@@ -81,13 +85,7 @@ jobs:
 
       - uses: cachix/install-nix-action@ab739621df7a23f52766f9ccc97f38da6b7af14f # v31.10.5
         with:
-          extra_nix_config: |
-            # Keep these cache settings in sync with modules/common/cache.nix and
-            # tasks.install-nix in mise.toml; this workflow needs them before any
-            # managed system config is evaluated.
-            experimental-features = nix-command flakes
-            extra-substituters = https://robertderose.cachix.org https://cache.numtide.com https://cache.nixos.org https://nix-community.cachix.org
-            extra-trusted-public-keys = ${{ env.NIXOS_CACHE_KEY }} ${{ env.NIX_COMMUNITY_KEY }} ${{ env.NUMTIDE_KEY }} ${{ env.CACHIX_PUBLIC_KEY }}
+          extra_nix_config: ${{ needs.update-lock.outputs.nix_config }}
 
       - uses: cachix/cachix-action@1eb2ef646ac0255473d23a5907ad7b04ce94065c # v17
         with:
@@ -96,23 +94,7 @@ jobs:
           skipAddingSubstituter: true
 
       - name: Build refresh package targets
-        run: |
-          kernel="$(uname -s | tr '[:upper:]' '[:lower:]')"
-          arch="$(uname -m)"
-
-          case "$arch" in
-            arm64|aarch64) arch="aarch64" ;;
-            x86_64) arch="x86_64" ;;
-            *)
-              echo "Unsupported architecture: $arch" >&2
-              exit 1
-              ;;
-          esac
-
-          target="$arch-$kernel"
-          echo "Refreshing cache targets for $target"
-
-          bash .github/scripts/build-platform-targets.sh "$target"
+        run: bash .github/scripts/build-platform-targets.sh
 
   commit-lock:
     needs:

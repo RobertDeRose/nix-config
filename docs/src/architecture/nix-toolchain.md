@@ -17,32 +17,31 @@ uninstall deletes the APFS Nix store and every generation.
 
 ## Experimental Features
 
-The flake enables `nix-command` and `flakes` experimental features globally.
-These are required for `nix build`, `nix develop`, and flake-based workflows.
+This repo needs the `nix-command` and `flakes` experimental features. The
+installer enables them on a new machine. After activation, they are set by
+`modules/darwin/config.nix` on macOS and by the `/etc/nix/nix.custom.conf` that
+`modules/linux/system.nix` writes on Linux. The switch, dry-run and deploy
+tasks also pass them as flags, so they work with a Nix that lacks the setting.
 
 ## Binary Caches
 
-Four substituters are configured to speed up builds:
+`modules/common/cache.json` lists the caches and their public keys:
 
 | Cache | Purpose |
 |-------|---------|
 | `cache.nixos.org` | Official NixOS cache |
 | `nix-community.cachix.org` | Community packages (home-manager, etc.) |
-| `cache.numtide.com` | numtide packages (system-manager) |
 | `robertderose.cachix.org` | Personal cache (pre-built config derivations) |
+
+It is the only place to edit them. The macOS and Linux system modules,
+`install-nix`, `nix:deploy` and the
+[Cache Refresh](../reference/ci.md#cache-refresh-cache-refreshyml) workflow all
+read it. The scripts parse it without `jq`, so keep each key a plain list of
+strings.
 
 ## Garbage Collection
 
-On macOS, weekly GC prunes generations older than seven days and collects
-unreferenced store paths.
-
-```nix
-nix.gc = {
-  automatic = true;
-  options = "--delete-older-than 7d";
-};
-```
-
-Manual cleanup is available via `mise run nix:clean [window]` (prune old
-system generations for this config) and `mise run nix:gc` (aggressive
-store-wide garbage collection).
+On macOS, `modules/darwin/config.nix` schedules a weekly garbage collection
+that deletes generations older than seven days, then unreferenced store paths.
+Linux hosts have no schedule. To clean up by hand on either platform, see
+[Cleaning Up](../operations/day-to-day.md#cleaning-up).

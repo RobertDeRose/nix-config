@@ -16,14 +16,12 @@
 - In subagents, run long builds and tests in the background and wait for the completion notice. A foreground
   wait over 5 minutes expires the prompt cache and re-caches the whole context.
 - Send build and test output to a log file; read only the tail or the failures, never the full log.
-- The main session is the orchestrator: hand implementation, builds, reviews, and broad file reading to
-  subagents, and keep only their conclusions. Do small lookups and edits directly.
 - Suggest `/compact` at each phase boundary or when the main context grows large.
 
 ## Durable files
 
-- Use temporary directories only for throwaway build trees and intermediate output. Their contents can
-  disappear on reboot.
+- `/private/tmp` (including the session scratchpad) is wiped on reboot: use it only for throwaway build trees and
+  intermediate output.
 - Anything worth keeping (notes for other sessions or people, review reports, test/qualification evidence, board
   scripts) goes in a durable work folder outside git, e.g. `~/workspace/checkpoint/<project>-work/`. Brief subagents
   to write those artifacts there too.
@@ -31,14 +29,22 @@
 ## Reviews, research, and audits
 
 - **Review or code research** (the review steps of my own workflow: code, design, adversarial, conformance review
-  of a change, or digging through code for an answer): delegate to Codex on `gpt-6.1-sol`, e.g.
-  `codex exec -m gpt-6.1-sol -c model_reasoning_effort=xhigh -s read-only -C <repo> -o <report> - < <brief>`.
+  of a change, or digging through code for an answer): delegate to Codex on `gpt-6.3-astra`, e.g.
+  `codex exec -m gpt-6.3-astra -c model_reasoning_effort=xhigh -s read-only -C <repo> -o <report> - < <brief>`.
   Don't use Claude subagents for these; Claude subagents implement.
 - Skip the Codex review pair (adversarial and native review) for small changes; run it only for substantial ones.
 - **Audit** (the user asks *you* to audit or assess something, e.g. against principles such as DRY/KISS/YAGNI or a
   checklist): Claude does it, directly or through Claude subagents with tight briefs, and writes the consolidated
   report. Don't hand an audit to Codex unless the user names Codex.
 - When unsure which one a request is: an explicit "you audit/assess" is an audit; anything else is a review.
+
+## Evaluating review findings
+
+- Evaluate findings holistically, not narrowly. Before fixing, ask what larger problem a finding is a symptom of:
+  look at the surrounding design, related code paths, and other findings in the same area.
+- Fix the underlying cause so the whole class of issue goes away, rather than patching the reported case. If a fix
+  only covers the specific sequence a reviewer described, keep looking.
+- When findings keep appearing in one area, treat it as a design problem to rethink, not a list of edge cases.
 
 ## PR review feedback
 
@@ -70,5 +76,5 @@
 
 ## Containers
 
-- Run containers in the foreground with `--rm` where supported. Stop and remove any leftover containers
-  as soon as the job ends, including on failure.
+- Never leave a container running between runs: use `--rm`, no detached or long-lived containers, and stop any
+  leftover container as soon as its job is done.

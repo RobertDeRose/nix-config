@@ -61,7 +61,6 @@ jobs:
           nix eval --raw ".#formatter.$system.drvPath"
 
       - name: Test bootstrap and activation behavior
-        if: matrix.os == 'macos-latest'
         run: bash test/run.sh
 
       - name: Build Darwin configurations (macOS only)
@@ -77,12 +76,11 @@ jobs:
       - name: Build Linux system configurations (Linux only)
         if: startsWith(matrix.os, 'ubuntu')
         run: |
-          set -o pipefail
-
           current_system="$(nix eval --raw --impure --expr 'builtins.currentSystem')"
           hosts_json="$(nix eval --json '.#systemConfigs' --apply builtins.attrNames)"
+          hosts="$(jq -er 'if length > 0 then .[] else error("No Linux system hosts") end' <<< "$hosts_json")"
 
-          for host in $(jq -r '.[]' <<< "$hosts_json"); do
+          while IFS= read -r host; do
             host_platform_json="$(nix eval --json ".#systemConfigs.\"$host\".config.nixpkgs.hostPlatform")"
             host_system="$(jq -r 'if type == "string" then . else .system end' <<< "$host_platform_json")"
             if [ "$host_system" != "$current_system" ]; then
@@ -92,15 +90,16 @@ jobs:
 
             echo "==> Building systemConfigs.$host"
             nix build ".#systemConfigs.\"$host\"" --no-link
-          done
+          done <<< "$hosts"
 
       - name: Build Linux home-manager configurations (Linux only)
         if: startsWith(matrix.os, 'ubuntu')
         run: |
           current_system="$(nix eval --raw --impure --expr 'builtins.currentSystem')"
           hosts_json="$(nix eval --json '.#homeConfigurations' --apply builtins.attrNames)"
+          hosts="$(jq -er 'if length > 0 then .[] else error("No Home Manager hosts") end' <<< "$hosts_json")"
 
-          for host in $(jq -r '.[]' <<< "$hosts_json"); do
+          while IFS= read -r host; do
             host_system="$(nix eval --raw ".#homeConfigurations.\"$host\".pkgs.stdenv.hostPlatform.system")"
             if [ "$host_system" != "$current_system" ]; then
               echo "==> Skipping homeConfigurations.$host ($host_system on $current_system runner)"
@@ -109,7 +108,7 @@ jobs:
 
             echo "==> Building homeConfigurations.$host.activationPackage"
             nix build ".#homeConfigurations.\"$host\".activationPackage" --no-link
-          done
+          done <<< "$hosts"
 
   bootstrap-steps:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.ref != 'automation/refresh-flake-lock'

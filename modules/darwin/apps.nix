@@ -7,7 +7,7 @@
     enable = true;
     user = username;
     autoMigrate = true; # migrate existing manual Homebrew installs
-    # home/common/shell.nix sets the environment without spawning brew.
+    # home/darwin/shell.nix sets the environment without spawning brew.
     enableZshIntegration = false;
     extraEnv.HOMEBREW_NO_ENV_HINTS = "1";
   };
@@ -43,7 +43,6 @@
     # brew install — CLI tools that mise can't provide, or that must live in
     # Homebrew's prefix. Prefer home/common/mise.nix for new CLI tools.
     brews = [
-      "worktrunk" # Installed via Homebrew to avoid uncached local Rust builds
       "modem-dev/tap/hunk"
 
       # Apple container stack. services.container-builder and the plugins

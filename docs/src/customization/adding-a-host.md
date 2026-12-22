@@ -15,8 +15,26 @@ mise run add-host <hostname> [os] [arch]
 - `arch` defaults to the current machine. macOS requires `aarch64`.
   Linux accepts `aarch64` and `x86_64`. Specify both arguments for a different platform.
 
+To set the identity yourself, for example when adding a host for another
+account, pass any of these flags:
+
+```bash
+mise run add-host <hostname> linux x86_64 \
+  --user jdoe \
+  --fullname "Jane Doe" \
+  --email jdoe@example.com \
+  --github jdoe
+```
+
+A Linux host lets the SSH keys of its GitHub account log in as the managed
+user, who has passwordless sudo. For a new Linux host, the task therefore asks
+for the GitHub username and suggests the owner of `origin`. To skip the
+question, pass `--github` or run `git config --global github.user <username>`.
+Without a terminal, one of the two is required. A new macOS host uses the owner
+of `origin` without asking, and so does CI.
+
 The task leaves hosts with a committed `user.nix` untouched. For a new host,
-it collects identity details from Git settings or interactive prompts, switches
+it collects the other identity details from Git settings or prompts, switches
 to `host/<hostname>`, copies the template, writes `user.nix` and commits the
 new files. In CI it stages the files without switching branches or committing.
 
@@ -57,13 +75,13 @@ read tracked files. Commit the scaffold before bootstrapping on another machine.
 
 ```bash
 # macOS -- build without activating
-nix build --accept-flake-config '.#darwinConfigurations."<hostname>".system'
+nix build '.#darwinConfigurations."<hostname>".system'
 
 # Linux system-manager
-nix build --accept-flake-config '.#systemConfigs."<hostname>"'
+nix build '.#systemConfigs."<hostname>"'
 
 # Linux home-manager
-nix build --accept-flake-config '.#homeConfigurations."<hostname>".activationPackage'
+nix build '.#homeConfigurations."<hostname>".activationPackage'
 ```
 
 ## Activating

@@ -1,0 +1,825 @@
+"""Tests for the mise tasks and the scripts they share."""
+
+import fcntl
+import json
+import os
+import pty
+import re
+import shutil
+import subprocess
+import termios
+from pathlib import Path
+
+from support import BOOTSTRAP, ROOT, TIMEOUT, FixtureTestCase
+
+# macOS runs the scripts with its own Bash 3.2 until Nix provides a newer one.
+SYSTEM_BASH = "/bin/bash"
+
+# The start of an absolute path that the scripts read or change on a machine.
+SYSTEM_PATH = re.compile(
+    r"(?<![\w./*])/(?=(?:nix|etc/nix|run/current-system|usr/local/bin)\b)"
+)
+
+# Stubs that report which account a command was switched to.
+SUDO = """if [[ $1 == -u ]]; then export SWITCHED="sudo $2"; shift 2; fi
+exec "$@\""""
+RUNUSER = """[[ $1 == -u && $3 == -- ]]
+export SWITCHED="runuser $2"; shift 3
+exec "$@\""""
+
+
+class TaskTestCase(FixtureTestCase):
+    """Run the scripts from a repository at the fixture's home.
+
+    The repository holds copies of the scripts and tasks. Their paths matching
+    SYSTEM_PATH point into the fixture instead.
+
+    Attributes:
+        root: Directory that stands in for / in those paths.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.invoke("git", "init", "-q")
+        self.root = self.home / "root"
+        self.root.mkdir()
+        for directory in ("scripts", "mise-tasks", "modules/common"):
+            shutil.copytree(ROOT / directory, self.home / directory)
+        for directory in ("scripts", "mise-tasks"):
+            for script in (self.home / directory).rglob("*"):
+                if script.is_file():
+                    text = SYSTEM_PATH.sub(f"{self.root}/", script.read_text())
+                    script.write_text(text)
+        shutil.copy(BOOTSTRAP, self.home)
+
+    def run_task(
+        self, name: str, check: bool = True, **env: str
+    ) -> subprocess.CompletedProcess[str]:
+        """Run a file task directly, without mise or its dependencies.
+
+        Args:
+            name: Task name.
+            check: Whether a non-zero exit status is an error.
+            **env: Environment variables, including mise's usage_* arguments.
+
+        Returns:
+            The finished process.
+        """
+        task = self.home / "mise-tasks" / name.replace(":", "/")
+        return self.invoke(SYSTEM_BASH, task, check=check, **env)
+
+    def run_library(
+        self, code: str, *args: str, check: bool = True, **env: str
+    ) -> subprocess.CompletedProcess[str]:
+        """Run code that uses the shared shell library.
+
+        Args:
+            code: Bash code.
+            *args: Positional parameters for the code.
+            check: Whether a non-zero exit status is an error.
+            **env: Environment variables.
+
+        Returns:
+            The finished process.
+        """
+        code = f"set -euo pipefail; source scripts/lib.sh; {code}"
+        return self.invoke(SYSTEM_BASH, "-c", code, "_", *args, check=check, **env)
+
+    def system_file(self, path: str, text: str = "") -> None:
+        """Create a file under the fixture's system root.
+
+        Args:
+            path: Path relative to /.
+            text: File contents.
+        """
+        file = self.root / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(text)
+
+    def stub_command(self, path: str, body: str) -> None:
+        """Stub a command in a directory that might not exist yet.
+
+        Args:
+            path: Path relative to the fixture's home.
+            body: Script body.
+        """
+        (self.home / path).parent.mkdir(parents=True, exist_ok=True)
+        self.stub(path, body)
+
+
+class LibraryTest(TaskTestCase):
+    """Validate names and edit Nix settings."""
+
+    def test_cache_settings_match_json(self):
+        cache = json.loads((ROOT / "modules/common/cache.json").read_text())
+        expected = [
+            "extra-substituters = " + " ".join(cache["substituters"]),
+            "extra-trusted-public-keys = " + " ".join(cache["trustedPublicKeys"]),
+        ]
+        result = self.run_library("cache_nix_conf")
+        self.assertEqual(result.stdout.splitlines(), expected)
+
+    def test_unreadable_cache_settings_are_an_error(self):
+        (self.home / "modules/common/cache.json").write_text("{}\n")
+        result = self.run_library("cache_nix_conf", check=False)
+        self.assertEqual((result.returncode, result.stdout), (1, ""))
+        self.assertIn("cache.json", result.stderr)
+
+    def test_usernames(self):
+        for os_name, user, valid in [
+            ("linux", "tester_1-a", True),
+            ("linux", "First.Last", False),
+            ("linux", "tester\nother", False),
+            ("linux", "", False),
+            ("linux", "root", False),
+            ("darwin", "First.Last", True),
+            ("darwin", "1user", False),
+            ("darwin", "root", False),
+        ]:
+            with self.subTest(os=os_name, user=user):
+                result = self.run_library(
+                    'validate_username "$@"', os_name, user, check=False
+                )
+                self.assertEqual(result.returncode == 0, valid, result.stderr)
+
+    def test_github_usernames(self):
+        for user, valid in [
+            ("a", True),
+            ("Some-User1", True),
+            ("a" * 39, True),
+            ("a" * 40, False),
+            ("-user", False),
+            ("user-", False),
+            ("some_user", False),
+            ("", False),
+        ]:
+            with self.subTest(user=user):
+                result = self.run_library(
+                    'validate_github_username "$1"', user, check=False
+                )
+                self.assertEqual(result.returncode == 0, valid, result.stderr)
+
+    def test_quoted_text_survives_a_shell(self):
+        text = 'it\'s "$HOME" `id` \\ *\nnext line'
+        quoted = self.run_library('shell_quote "$1"', text).stdout
+        result = self.invoke("sh", "-c", f"printf %s {quoted}")
+        self.assertEqual(result.stdout, text)
+
+    def test_trusted_users(self):
+        self.stub("id", "echo 1000")
+        self.stub("sudo", 'exec "$@"')
+        added = "extra-trusted-users = tester\n"
+        for before, after in [
+            (None, added),
+            ("a = b\n", f"a = b\n{added}"),
+            ("a = b", f"a = b\n{added}"),
+            ("trusted-users = root tester\n", None),
+            ("extra-trusted-users = tester # admins\n", None),
+            (
+                "trusted-users = root tester2\n",
+                f"trusted-users = root tester2\n{added}",
+            ),
+            (
+                "extra-trusted-users = root # not tester\na = b\n",
+                f"extra-trusted-users = root # not tester\na = b\n{added}",
+            ),
+            (
+                "extra-trusted-users = tester\ntrusted-users = root\n",
+                f"extra-trusted-users = tester\ntrusted-users = root\n{added}",
+            ),
+        ]:
+            with self.subTest(before=before):
+                conf = self.root / "etc/nix/nix.conf"
+                conf.unlink(missing_ok=True)
+                if before is not None:
+                    self.system_file("etc/nix/nix.conf", before)
+                for _ in range(2):
+                    self.run_library('trust_nix_user "$1"', "tester")
+                    self.assertEqual(conf.read_text(), after or before)
+
+    def test_restart_waits_until_the_daemon_answers(self):
+        self.stub("id", "echo 0")
+        self.stub("sleep", 'echo >> "$HOME/waits"')
+        self.stub("systemctl", 'exit "$RESTART"')
+        self.stub("launchctl", 'exit "$RESTART"')
+        self.stub(
+            "nix",
+            """[[ $* == *" store ping --store daemon" ]]
+if (($(wc -l < "$HOME/waits") < READY)); then echo refused >&2; exit 1; fi""",
+        )
+        for os_name in ("Linux", "Darwin"):
+            self.stub("uname", f"echo {os_name}")
+            for restart, ready, status, waits in [
+                (0, 0, 0, 0),
+                (0, 3, 0, 3),
+                (0, 99, 1, 30),
+                (5, 0, 5, 0),
+            ]:
+                with self.subTest(os=os_name, restart=restart, ready=ready):
+                    (self.home / "waits").write_text("")
+                    result = self.run_library(
+                        "restart_nix_daemon",
+                        check=False,
+                        RESTART=str(restart),
+                        READY=str(ready),
+                    )
+                    self.assertEqual(result.returncode, status)
+                    self.assertEqual((self.home / "waits").read_text(), "\n" * waits)
+                    self.assertEqual("refused" in result.stderr, status == 1)
+
+
+class TrustTest(TaskTestCase):
+    """Trust the current user on a machine that install-nix did not set up."""
+
+    def setUp(self):
+        super().setUp()
+        self.env["CI"] = "false"
+        self.conf = self.root / "etc/nix/nix.conf"
+        self.stub("whoami", "echo tester")
+        self.stub("uname", "echo Linux")
+        self.stub("sudo", 'exec "$@"')
+        self.stub("systemctl", 'echo "$*" >> "$HOME/restarts"; exit "${RESTART:-0}"')
+        self.stub("nix", "exit 0")
+
+    def test_retry_restarts_the_daemon(self):
+        self.system_file("etc/nix/nix.conf", "a = b\n")
+        failed = self.run_task("nix:trust", check=False, RESTART="5")
+        self.assertEqual(failed.returncode, 5)
+        self.run_task("nix:trust")
+        self.assertEqual(self.conf.read_text(), "a = b\nextra-trusted-users = tester\n")
+        restarts = (self.home / "restarts").read_text().splitlines()
+        self.assertEqual(restarts, ["restart nix-daemon.service"] * 2)
+
+    def test_managed_custom_settings_are_left_alone(self):
+        managed = self.home / "store.conf"
+        managed.write_text("extra-trusted-users = root\n")
+        self.system_file("etc/nix/nix.conf", "!include nix.custom.conf\n")
+        (self.root / "etc/nix/nix.custom.conf").symlink_to(managed)
+        self.run_task("nix:trust")
+        self.assertEqual(managed.read_text(), "extra-trusted-users = root\n")
+        self.assertIn("extra-trusted-users = tester\n", self.conf.read_text())
+
+    def test_managed_settings_are_refused(self):
+        managed = self.home / "store.conf"
+        managed.write_text("trusted-users = root\n")
+        self.conf.parent.mkdir(parents=True)
+        self.conf.symlink_to(managed)
+        for darwin in (False, True):
+            with self.subTest(darwin=darwin):
+                if darwin:
+                    self.system_file("run/current-system/darwin-version")
+                result = self.run_task("nix:trust", check=False)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("managed", result.stderr)
+                self.assertEqual(managed.read_text(), "trusted-users = root\n")
+                self.assertFalse((self.home / "restarts").exists())
+
+
+class AddHostTest(TaskTestCase):
+    """Scaffold hosts from the templates."""
+
+    def setUp(self):
+        super().setUp()
+        shutil.copytree(ROOT / "templates", self.home / "templates")
+
+    def _add_host(
+        self, os_name: str, terminal: str | None = None, **env: str
+    ) -> tuple[subprocess.CompletedProcess[str], str | None]:
+        """Scaffold a host outside CI in a checkout owned by "owner".
+
+        Args:
+            os_name: OS class of the host.
+            terminal: Text typed at the terminal, or None to run without one.
+            **env: Environment variables.
+
+        Returns:
+            The finished process, and the GitHub username of the host if it
+            was created.
+        """
+        self.invoke("git", "init", "-q", "-b", "main", "checkout")
+        checkout = self.home / "checkout"
+        for name in ("scripts", "mise-tasks", "templates", "bootstrap.sh"):
+            (checkout / name).symlink_to(self.home / name)
+        env = {
+            **self.env,
+            "CI": "false",
+            "usage_hostname": "sample",
+            "usage_os": os_name,
+            "usage_arch": "aarch64",
+            "usage_user": "tester",
+            "usage_fullname": "Tester",
+            "usage_email": "tester@localhost",
+            **env,
+        }
+        script = """git remote add origin https://github.com/owner/config
+git -c user.name=T -c user.email=t@localhost commit --allow-empty -qm Fixture
+exec "$BASH" mise-tasks/add-host"""
+        keyboard, tty = pty.openpty()
+        # macOS blocks the last close of a terminal until its echo is read.
+        settings = termios.tcgetattr(tty)
+        settings[3] &= ~termios.ECHO
+        termios.tcsetattr(tty, termios.TCSANOW, settings)
+        os.write(keyboard, (terminal or "").encode())
+        result = subprocess.run(
+            [SYSTEM_BASH, "-ec", script],
+            check=False,
+            cwd=checkout,
+            env=env,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=TIMEOUT,
+            # A new session has no terminal until one is attached.
+            start_new_session=True,
+            preexec_fn=lambda: (
+                terminal is None or fcntl.ioctl(tty, termios.TIOCSCTTY, 0)
+            ),
+        )
+        os.close(keyboard)
+        os.close(tty)
+        folder = "hosts" if os_name == "darwin" else "systems"
+        user_nix = checkout / folder / f"aarch64-{os_name}" / "sample/user.nix"
+        github = None
+        if user_nix.exists():
+            github = re.search('githubUsername = "(.*)"', user_nix.read_text())[1]
+        shutil.rmtree(checkout)
+        return result, github
+
+    def test_linux_host_confirms_the_github_username(self):
+        for terminal, env, expected in [
+            (None, {}, None),
+            (None, {"usage_github": "someone"}, "someone"),
+            ("\n", {}, "owner"),
+            ("someone\n", {}, "someone"),
+            ("not valid\n", {}, None),
+        ]:
+            with self.subTest(terminal=terminal, env=env):
+                result, github = self._add_host("linux", terminal, **env)
+                self.assertEqual(github, expected, result.stderr)
+                self.assertEqual(result.returncode == 0, expected is not None)
+
+    def test_github_username_without_a_question(self):
+        self.assertEqual(self._add_host("darwin")[1], "owner")
+        self.invoke("git", "config", "--global", "github.user", "configured")
+        self.assertEqual(self._add_host("linux")[1], "configured")
+
+    def test_ci_uses_the_repository_owner(self):
+        self.invoke("git", "remote", "add", "origin", "git@github.com:owner/config")
+        self.run_task(
+            "add-host",
+            usage_hostname="sample",
+            usage_os="linux",
+            usage_arch="x86_64",
+            usage_user="tester",
+        )
+        user_nix = self.home / "systems/x86_64-linux/sample/user.nix"
+        self.assertIn('githubUsername = "owner"', user_nix.read_text())
+
+    def test_host_platforms(self):
+        for os_name, arch, allowed in [
+            ("darwin", "aarch64", True),
+            ("darwin", "x86_64", False),
+            ("linux", "aarch64", True),
+            ("linux", "x86_64", True),
+            ("linux", "riscv64", False),
+        ]:
+            with self.subTest(os=os_name, arch=arch):
+                result = self.run_task(
+                    "add-host",
+                    check=False,
+                    usage_hostname="sample",
+                    usage_os=os_name,
+                    usage_arch=arch,
+                    usage_user="tester",
+                    usage_github="tester",
+                )
+                folder = "hosts" if os_name == "darwin" else "systems"
+                target = self.home / folder / f"{arch}-{os_name}" / "sample"
+                self.assertEqual(result.returncode == 0, allowed, result.stderr)
+                self.assertEqual(target.exists(), allowed)
+
+
+class InstallNixTest(TaskTestCase):
+    """Install Nix before anything else is available."""
+
+    def setUp(self):
+        super().setUp()
+        self.stub("whoami", "echo tester")
+        self.stub("jq", "exit 99")
+        self.stub("sleep", "exit 0")
+        self.stub("nix", "echo nix 1.0")
+        self.stub("curl", 'echo \'printf "%s\\n" "$NIX_INSTALLER_EXTRA_CONF" > conf\'')
+        self.system_file("nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh")
+
+    def test_installer_settings(self):
+        self.run_task("install-nix")
+        lines = (self.home / "conf").read_text().splitlines()
+        self.assertEqual(lines[0], "trusted-users = root tester")
+        self.assertRegex(lines[1], "^extra-substituters = https://")
+        self.assertRegex(lines[2], "^extra-trusted-public-keys = cache.nixos.org-1:")
+        self.assertEqual(len(lines), 3)
+
+    def test_missing_daemon_is_an_error(self):
+        self.stub("nix", "echo refused >&2; exit 1")
+        result = self.run_task("install-nix", check=False)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("refused", result.stderr)
+
+
+class LinuxSwitchTest(TaskTestCase):
+    """Apply the configuration on the current Linux machine."""
+
+    def _switch(self, *flags: str, check: bool = True, **env: str):
+        """Run the Linux switch script for a sample host.
+
+        Args:
+            *flags: Nix flags.
+            check: Whether a non-zero exit status is an error.
+            **env: Environment variables.
+
+        Returns:
+            The finished process.
+        """
+        script = self.home / "scripts/switch-linux.sh"
+        return self.invoke("bash", script, "sample", *flags, check=check, **env)
+
+    def test_account_checks_precede_switch(self):
+        self.stub(
+            "nix",
+            """if [[ $1 == eval ]]; then
+  printf 'tester\\n/home/tester'
+else
+  touch "$HOME/built"
+  exit 42
+fi""",
+        )
+        self.stub(
+            "getent",
+            """[[ -n "$ACCOUNT" ]] || exit 2
+printf 'tester:x:1000:1000::%s:/bin/bash\\n' "$ACCOUNT\"""",
+        )
+        self.stub("id", "echo tester")
+        self.stub("sudo", "exit 50")
+        for user, account in (
+            ("wrong", "/home/tester"),
+            ("tester", ""),
+            ("tester", "/other"),
+            ("tester", "/home/tester"),
+        ):
+            with self.subTest(user=user, account=account):
+                result = self._switch(
+                    check=False, HOME_MANAGER_USER=user, ACCOUNT=account
+                )
+                valid = user == "tester" and account == "/home/tester"
+                self.assertEqual(result.returncode, 42 if valid else 1, result.stderr)
+                self.assertEqual((self.home / "built").exists(), valid)
+
+    def test_activation_uses_managed_home(self):
+        self.stub(
+            "nix",
+            """if [[ $1 == eval ]]; then
+  printf 'tester\\n/home/tester'
+else
+  echo "$*" >> "$HOME/builds"
+fi""",
+        )
+        self.stub("getent", "echo tester:x:1000:1000::/home/tester:/bin/bash")
+        self.stub(
+            "id",
+            """case $1 in
+  -u) [[ $CALLER == root ]] && echo 0 || echo 1000 ;;
+  *) echo "$CALLER" ;;
+esac""",
+        )
+        self.stub("sudo", SUDO)
+        self.stub("runuser", RUNUSER)
+        self.stub("install", "exit 0")
+        self.stub_command("result/bin/system-manager", 'echo "$*"')
+        self.stub_command(
+            ".hm-result/activate",
+            'echo "${SWITCHED:-direct}: $USER $HOME $HOME_MANAGER_BACKUP_EXT"',
+        )
+        for caller, switch in (
+            ("tester", "direct"),
+            ("admin", "sudo tester"),
+            ("root", "runuser tester"),
+        ):
+            with self.subTest(caller=caller):
+                result = self._switch(
+                    "--show-trace",
+                    "--verbose",
+                    CALLER=caller,
+                    HOME_MANAGER_USER="tester",
+                )
+                self.assertIn(
+                    f'switch --flake {self.home}#"sample" --sudo --nix-option show-trace true --verbose',
+                    result.stdout.splitlines(),
+                )
+                self.assertIn(
+                    f"{switch}: tester /home/tester hm_bak", result.stdout.splitlines()
+                )
+                builds = (self.home / "builds").read_text().splitlines()
+                self.assertTrue(builds[-2].endswith("#system-manager"))
+                self.assertTrue(
+                    builds[-1].endswith(
+                        '#homeConfigurations."sample".activationPackage'
+                    )
+                )
+                self.assertTrue(all("--verbose" in call for call in builds))
+
+
+class DarwinSwitchTest(TaskTestCase):
+    """Apply the configuration on the current Mac."""
+
+    def setUp(self):
+        super().setUp()
+        self.stub("uname", "echo Darwin")
+        self.stub("hostname", "echo sample")
+        self.stub("mise", "exit 1")
+        self.stub("id", "echo 501")
+        self.stub("sleep", "exit 0")
+        self.stub("sudo", 'exec "$@"')
+        self.stub("launchctl", 'echo "restart" >> "$HOME/calls"')
+        # The build reports which settings the daemon would read.
+        self.stub(
+            "nix",
+            f"""[[ $* != *" store ping "* ]] || exit 0
+cd {self.root}/etc/nix
+echo "build" $(cat nix.conf) $(cat nix.custom.conf 2> /dev/null) >> "$HOME/calls"
+echo "$*" > "$HOME/build"
+exit "${{BUILD:-0}}\"""",
+        )
+        self.stub_command(
+            "result/sw/bin/darwin-rebuild", 'echo "rebuild $*" >> "$HOME/calls"'
+        )
+
+    def _calls(self) -> list[str]:
+        """Take the commands logged since the last call.
+
+        Returns:
+            One entry per command.
+        """
+        log = self.home / "calls"
+        calls = log.read_text().splitlines()
+        log.unlink()
+        return calls
+
+    def _configs(self) -> dict[str, str]:
+        """Read the Nix configuration directory.
+
+        Returns:
+            File contents by name.
+        """
+        directory = self.root / "etc/nix"
+        return {path.name: path.read_text() for path in directory.iterdir()}
+
+    def test_flags(self):
+        self.system_file("etc/nix/nix.conf", "nix-darwin")
+        for debug, flags in [("false", ""), ("true", " --show-trace --verbose")]:
+            with self.subTest(debug=debug):
+                self.run_task("nix:switch", usage_debug=debug)
+                self.assertEqual(
+                    self._calls(),
+                    [
+                        "build nix-darwin",
+                        f"rebuild switch --flake {self.home}#sample{flags}",
+                    ],
+                )
+                build = (self.home / "build").read_text().strip()
+                self.assertIn(f"nix-command flakes{flags} --out-link", build)
+                self.assertTrue(
+                    build.endswith("#darwinConfigurations.sample.system"), build
+                )
+
+    def test_first_run_moves_unmanaged_settings_aside(self):
+        self.system_file("nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh")
+        self.system_file("etc/nix/nix.conf", "installer")
+        self.system_file("etc/nix/nix.custom.conf", "custom")
+        # A failed build must leave the settings alone.
+        env = {"usage_hostname": "sample", "CI": "false"}
+        self.run_task("activate", check=False, BUILD="1", **env)
+        self.assertEqual(self._calls(), ["build installer custom"])
+        self.assertEqual(
+            self._configs(), {"nix.conf": "installer", "nix.custom.conf": "custom"}
+        )
+
+        moved = {
+            "nix.conf.before-nix-darwin": "installer",
+            "nix.custom.conf.before-nix-darwin": "custom",
+        }
+        self.run_task("activate", **env)
+        self.assertEqual(self._calls()[0], "build installer custom")
+        self.assertEqual(self._configs(), moved)
+
+        # The next run is a retry: nix-darwin didn't write its nix.conf.
+        self.run_task("activate", **env)
+        self.assertEqual(self._calls()[:2], ["restart", "build installer custom"])
+        self.assertEqual(self._configs(), moved)
+
+    def test_later_runs_keep_custom_settings(self):
+        self.system_file("run/current-system/darwin-version")
+        configs = {"nix.conf": "nix-darwin", "nix.custom.conf": "custom"}
+        for name, text in configs.items():
+            self.system_file(f"etc/nix/{name}", text)
+        self.run_task("nix:switch")
+        self.assertEqual(self._configs(), configs)
+
+    def test_later_runs_keep_installer_settings_aside(self):
+        configs = {
+            "nix.conf": "nix-darwin",
+            "nix.conf.before-nix-darwin": "installer",
+            "nix.custom.conf.before-nix-darwin": "custom",
+        }
+        for name, text in configs.items():
+            self.system_file(f"etc/nix/{name}", text)
+        self.run_task("nix:switch")
+        self.assertEqual(self._configs(), configs)
+
+    def test_ci_only_evaluates(self):
+        self.system_file("nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh")
+        self.stub("nix", 'echo "$1" >> "$HOME/calls"; echo "${TYPE-derivation}"')
+        self.run_task("activate", usage_hostname="sample")
+        self.assertEqual(self._calls(), ["eval"])
+        result = self.run_task("activate", check=False, TYPE="other")
+        self.assertEqual(result.returncode, 1)
+
+
+class DeployTest(TaskTestCase):
+    """Deploy to a remote Linux host."""
+
+    def setUp(self):
+        super().setUp()
+        self.bin = self.root / "nix/var/nix/profiles/default/bin"
+        (self.home / "systems/x86_64-linux/sample").mkdir(parents=True)
+        self.stub(
+            "nix",
+            """case "$*" in
+  *config.home*) printf 'tester\\n/srv/test $HOME' ;;
+  *githubUsername*) echo tester ;;
+  path-info*) echo "$HOME/generation" ;;
+esac""",
+        )
+        self.stub("curl", "echo public-key")
+        self.stub_command("result/bin/system-manager", 'echo "$*" > "$HOME/system"')
+        self.stub(
+            "ssh",
+            """case "$1 $2" in
+  "-o "*) exit 0 ;;
+  "-G "*) echo user admin ;;
+  "-t "*) printf '%s' "$3" > "$HOME/setup"; exit "${SETUP:-0}" ;;
+  *" bash -s "*) printf '%s' "$2" > "$HOME/activation"; cat > "$HOME/stdin" ;;
+  *) exit 1 ;;
+esac""",
+        )
+
+    def _deploy(self, check: bool = True, **env: str):
+        """Deploy the sample host.
+
+        Args:
+            check: Whether a non-zero exit status is an error.
+            **env: Environment variables.
+
+        Returns:
+            The finished process.
+        """
+        return self.run_task(
+            "nix:deploy", check, usage_name="sample", usage_host="example", **env
+        )
+
+    def _start_target(self) -> None:
+        """Turn the fixture into a target that has no Nix yet.
+
+        It logs in as an account that needs sudo. Installing Nix moves a
+        prepared profile into place and logs the installation.
+        """
+        result = self._deploy(check=False, SETUP="42")
+        self.assertEqual(result.returncode, 42, result.stdout + result.stderr)
+        (self.home / "nix").unlink()
+        # Hide any Nix this machine has, so the target really lacks it.
+        self.env["PATH"] = f"{self.home}:{self.root}/usr/local/bin:/usr/bin:/bin"
+
+        self.stub("id", "if [[ $1 == -un ]]; then echo admin; else echo 1000; fi")
+        self.stub("sudo", 'if [[ $1 != -v ]]; then exec "$@"; fi')
+        self.stub("uname", "echo Linux")
+        self.stub("systemctl", 'echo "$*" >> "$HOME/restarts"')
+        self.stub("sleep", "exit 0")
+        self.stub_command(
+            "profile/bin/nix", '[[ $1 == --version ]] || exit "${PING:-0}"'
+        )
+        self.stub_command("profile/bin/nix-store", "exit 0")
+        profile_script = self.home / "profile/etc/profile.d/nix-daemon.sh"
+        profile_script.parent.mkdir(parents=True)
+        profile_script.write_text(f'PATH="{self.bin}:$PATH"\n')
+        installer = self.home / "installer"
+        installer.write_text(f"""echo "$*" >> "$HOME/installs"
+mkdir -p "{self.bin.parent.parent}"
+mv "$HOME/profile" "{self.bin.parent}"
+""")
+        self.stub("curl", 'cat "$HOME/installer"')
+
+    def _login(
+        self, command: str, stdin: Path | str = "/dev/null", check: bool = True, **env
+    ) -> subprocess.CompletedProcess[str]:
+        """Run a captured SSH command like sshd, in the account's login shell.
+
+        Args:
+            command: Fixture file that holds the command.
+            stdin: File to use as standard input.
+            check: Whether a non-zero exit status is an error.
+            **env: Environment variables.
+
+        Returns:
+            The finished process.
+        """
+        text = (self.home / command).read_text()
+        return self.invoke(
+            "/bin/sh",
+            "-c",
+            '/bin/sh -c "$1" < "$2"',
+            "_",
+            text,
+            stdin,
+            check=check,
+            **env,
+        )
+
+    def test_setup_expands_only_on_target(self):
+        for name in ("id", "sudo", "systemctl"):
+            self.stub(name, 'touch "$HOME/expanded-locally"; echo 0')
+        self._start_target()
+        self.assertFalse((self.home / "expanded-locally").exists())
+        for _ in range(2):
+            self._login("setup")
+        links = self.root / "usr/local/bin"
+        for name in ("nix", "nix-store"):
+            self.assertEqual((links / name).readlink(), self.bin / name)
+        self.assertEqual((self.home / "installs").read_text(), "install\n")
+        cache = self.run_library("cache_nix_conf").stdout
+        self.assertEqual(
+            (self.root / "etc/nix/nix.conf").read_text(),
+            f"extra-trusted-users = admin\n{cache}",
+        )
+        restarts = (self.home / "restarts").read_text().splitlines()
+        self.assertEqual(restarts, ["restart nix-daemon.service"] * 2)
+
+    def test_interrupted_setup_does_not_reinstall(self):
+        self._start_target()
+        self.system_file("usr/local", "in the way of the links")
+        self.assertNotEqual(self._login("setup", check=False).returncode, 0)
+        (self.root / "usr/local").unlink()
+        self._login("setup")
+        self.assertEqual((self.home / "installs").read_text(), "install\n")
+        self.assertTrue((self.root / "usr/local/bin/nix").exists())
+
+    def test_setup_fails_without_a_working_daemon(self):
+        self._start_target()
+        result = self._login("setup", check=False, PING="1")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("did not answer", result.stderr)
+        self.stub("systemctl", "exit 5")
+        self.assertEqual(self._login("setup", check=False).returncode, 5)
+
+    def test_missing_nix_store_stops_before_linking(self):
+        self._start_target()
+        self.stub("nix", "exit 0")
+        self.stub("curl", "exit 99")
+        result = self._login("setup", check=False)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Expected nix and nix-store", result.stderr)
+        self.assertFalse((self.root / "usr").exists())
+
+    def test_home_is_activated_on_target(self):
+        self._deploy(usage_debug="true")
+        self.assertEqual(
+            (self.home / "system").read_text().strip(),
+            "--target-host example switch --nix-option show-trace true --verbose"
+            ' --flake .#systemConfigs."sample" --ask-sudo-password',
+        )
+
+        self.stub("getent", "echo 'tester:x:1000:1000::/srv/test $HOME:/bin/bash'")
+        self.stub(
+            "id", "if [[ $1 == -un ]]; then echo $CALLER; else echo $CALLER_ID; fi"
+        )
+        self.stub("sudo", SUDO)
+        self.stub("runuser", RUNUSER)
+        self.stub("install", 'echo "install $*"')
+        self.stub_command(
+            "generation/activate",
+            'echo "${SWITCHED:-direct}: $USER $HOME $HOME_MANAGER_BACKUP_EXT"',
+        )
+        for caller, caller_id, switch in (
+            ("tester", "1000", "direct"),
+            ("admin", "1001", "sudo tester"),
+            ("root", "0", "runuser tester"),
+        ):
+            with self.subTest(caller=caller):
+                result = self._login(
+                    "activation",
+                    self.home / "stdin",
+                    CALLER=caller,
+                    CALLER_ID=caller_id,
+                )
+                self.assertIn(
+                    f"{switch}: tester /srv/test $HOME hm_bak",
+                    result.stdout.splitlines(),
+                )

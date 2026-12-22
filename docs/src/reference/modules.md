@@ -1,56 +1,90 @@
 # Module Reference
 
-Quick reference for what each module provides.
+What each module provides and what it changes on activation. See
+[Module Composition](../architecture/module-composition.md) for how they load.
 
 ## System Modules
 
-### `modules/common/cache.nix`
+### `modules/common/cache.json`
 
-Shared binary cache/substituter data used by both Darwin and Linux system
-config. Defines the cache URLs and trusted public keys in one place to avoid
-drift between nix-darwin and system-manager.
-
-### `modules/darwin/host.nix` and `work-mac.nix`
-
-The host module loads the account in `user.nix`, imports the Darwin home
-configuration and applies `home.nix` when present. The optional work profile
-adds Mosquitto, the [Linux builder](../operations/linux-builder.md) and
-`home/darwin/work-mac.nix` for Azure CLI, SSH hosts and workspace settings.
+The substituters and public keys of the
+[binary caches](../architecture/nix-toolchain.md#binary-caches). Both platforms'
+system modules, the setup and deployment tasks and the cache refresh workflow
+read this file, so a cache change needs only one edit. Each key must hold a
+plain list of strings.
 
 ### `modules/darwin/config.nix`
 
-Nix daemon settings for nix-darwin hosts. Configures experimental features
-(`nix-command`, `flakes`), trusted users, binary caches (from
-`modules/common/cache.nix`), weekly garbage collection, and upstream Nix
-selection on Darwin. Linux uses the same upstream Nix installer.
+Nix daemon settings for macOS: upstream Nix, the `nix-command` and `flakes`
+features, the primary user as a trusted user, the shared binary caches, store
+optimisation and weekly garbage collection. Unfree packages are allowed.
+
+### `modules/darwin/host.nix`
+
+Loads the account in `user.nix`, imports the macOS home configuration and
+applies `home.nix` when present. The host's directory name also becomes the
+computer name and the SMB name.
+
+### `modules/darwin/work-mac.nix`
+
+The optional work profile. It adds:
+
+- Outlook, Teams and Cisco Secure Client in the Dock. It does not install them.
+- Mosquitto from Homebrew
+- the [Linux builder](../operations/linux-builder.md)
+- [`home/darwin/work-mac.nix`](#homedarwinwork-macnix) for the user
 
 ### `modules/darwin/fonts.nix`
 
-Font packages installed system-wide: Nerd Fonts (DejaVu Sans Mono, Fira Code,
-Meslo LG, Symbols Only), Font Awesome, and Material Design Icons.
+Fonts installed system-wide: Nerd Fonts (DejaVu Sans Mono, Fira Code, Meslo LG,
+Symbols Only), Font Awesome, Montserrat and Material Design Icons.
 
 ### `modules/darwin/system.nix`
 
-macOS system defaults: Dock (autohide, persistent apps, hot corners), Finder
-(Posix path in title, list view, show extensions), Trackpad (tap-to-click,
-three-finger drag), Keyboard (Caps Lock remapped to Escape), security
-(TouchID + WatchID for sudo), timezone.
+macOS defaults and the primary user (`system.primaryUser`):
+
+- **Dock** -- autohide, [ordered app groups](../customization/per-host-overrides.md#dock-apps),
+  hot corners. Dock items added by hand are replaced on activation.
+- **Finder** -- list view, POSIX path in the title, file extensions, path and
+  status bars
+- **Input** -- tap to click, three-finger drag, Caps Lock as Escape
+- **Screenshots** -- copied to the clipboard as PNG
+- **Rectangle** -- window shortcuts, launch at login, hidden menu bar icon
+- **Security** -- Touch ID and Apple Watch for `sudo`, no guest login
+- **Time zone** -- `America/New_York`
+
+Activation merges keyboard shortcuts into the user's settings by ID. It turns
+off accessibility zoom, input source switching and the double-tap system
+shortcut, and keeps the shortcuts for moving between Spaces and for Siri. Other
+shortcuts set in System Settings survive.
+
+The global `/etc/zshrc` leaves out completion and prompt setup, because Home
+Manager and Oh My Zsh provide both.
 
 ### `modules/darwin/apps.nix`
 
-Homebrew installs taps, brews, casks and Mac App Store apps. Cleanup is
-`none`, so manually installed packages stay. The package list includes Apple
-Container, Compose, the krun runtime and Worktrunk.
+Homebrew itself and its taps, brews, casks and Mac App Store apps. Activation
+installs what is missing. It does not upgrade installed packages, and cleanup is
+`none`, so manually installed packages stay. The list includes Apple Container,
+Compose and the krun runtime.
 
 ### `modules/darwin/container.nix`
 
-After Homebrew runs, activation registers the Compose plugin if its link is
-missing. It also updates the krun plugin as the primary user and installs
-the network helper as root. Activation checks the helper and sudoers paths
-before reusing an existing installation. A registration failure prints a
-warning and allows the switch to finish.
+After Homebrew runs, activation calls `modules/darwin/container-plugins.sh` as
+root to register the Apple Container plugins:
 
-Both plugins live in Homebrew’s shared `libexec/container-plugins` directory.
+- It links the Compose plugin if nothing exists at that path.
+- It installs or updates the krun plugin as the primary user. It installs the
+  plugin's network helper as root, with a `sudoers` rule that lets the user run
+  only that helper.
+
+Before it changes the helper, the script checks that the krun package is
+complete, that root owns the directories of the helper and the `sudoers` rule and
+no one else can write to them, and that the new rule is valid. It replaces an
+installed file that has the wrong contents, owner or mode. If registration
+fails, activation prints a warning and the switch continues.
+
+Both plugins live in Homebrew's shared `libexec/container-plugins` directory.
 Retry registration with `mise run nix:switch`. For manual krun setup, run
 `container-krun-runtime-setup --prefix "$(brew --prefix)"` as your regular user.
 After a runtime update, finish active jobs before restarting Apple Container with
@@ -58,55 +92,69 @@ After a runtime update, finish active jobs before restarting Apple Container wit
 
 ### `modules/linux/system.nix`
 
-system-manager configures the hostname, timezone, locale, packages and user
-account on Ubuntu. It seeds and caches GitHub SSH public keys. The SSH
-drop-in sets `AuthorizedKeysFile`. The host controls password authentication
-and root login.
+system-manager configures the hostname, time zone, locale, Nix settings,
+packages and user account on Ubuntu. The account gets passwordless `sudo`.
+
+A service seeds the account's SSH keys from GitHub into
+`/etc/ssh/authorized_keys.d` and keeps the last copy if GitHub is unavailable.
+An SSH drop-in sets `AuthorizedKeysFile`. The host controls password
+authentication and root login.
+
+Activation stops if `/etc/sudoers` does not include `/etc/sudoers.d`, or if
+`/etc/ssh/sshd_config` does not include `/etc/ssh/sshd_config.d/*.conf`.
 
 ## Home Manager Modules
 
+Activation backs up an unmanaged file before it puts a managed one in its place.
+macOS moves it to the same path under `~/.hm_bkup/`. Linux renames it with the
+suffix `.hm_bak`.
+
 ### `home/common/default.nix`
 
-The shared entry point enables Worktrunk. Activation fills in missing
-`skip-commit-generation-prompt` and `skip-shell-integration-prompt` keys with
-`true` in `$XDG_CONFIG_HOME/worktrunk/config.toml` (normally under `~/.config`).
-
-Activation holds Worktrunk’s `config.toml.lock` from the initial read through
-replacement so a concurrent Worktrunk save is preserved. Compose runs without
-this lock.
-
-Worktrunk and Compose share `home/activation/seed_toml.py`. It fills missing
-keys in the intended table and preserves comments and explicit values.
-Activation leaves external symlinks and read-only files alone. Fix invalid
-TOML before retrying a failed activation.
+The shared entry point. It imports the other modules in `home/common/` and
+provides the `seedToml` argument for
+[writable application settings](../architecture/module-composition.md#writable-application-settings).
 
 ### `home/common/core.nix`
 
-Shared tools include `bat`, `eza`, `fzf`, `jq`, `ripgrep`, `yq`, `git-absorb`
-and `git-trim`. Home Manager installs `bw-lock`, `bw-unlock` and `rund` in
-`~/.local/bin` and writes `~/.claude/CLAUDE.md` from the shared instructions
-in `dotfiles/claude/CLAUDE.md`. Only macOS appends `dotfiles/claude/darwin.md`.
-Claude and Orca retain control of `~/.claude/settings.json`. Linux-only
-packages live in `home/linux.nix`.
+Shared tools include `bat`, `eza`, `fzf`, `jq`, `ripgrep`, `yq`, `git-absorb`,
+`git-trim` and the Bitwarden CLI. The module sets `VISUAL` and `EDITOR` to Helix.
+It installs the [CLI helpers](../customization/shell-and-prompt.md#cli-helpers)
+in `~/.local/bin`.
+
+It writes `~/.claude/CLAUDE.md` from `dotfiles/claude/CLAUDE.md`. macOS also
+appends `dotfiles/claude/darwin.md`. Claude and Orca retain control of
+`~/.claude/settings.json`.
 
 ### `home/common/shell.nix`
 
-Zsh uses Oh My Zsh, a native prompt, autosuggestions and syntax highlighting.
-See [Shell and Prompt](../customization/shell-and-prompt.md) for aliases,
-helpers and optional Starship setup in Bash.
+Zsh with Oh My Zsh, autosuggestions, syntax highlighting, aliases and the
+prompt. It loads the shared Zsh files in `home/common/zsh/`. See
+[Shell & Prompt](../customization/shell-and-prompt.md).
 
 ### `home/common/git.nix`
 
-Git uses `zdiff3` and a conditional identity for personal workspaces. macOS
-enables SSH commit signing and `hunk pager` for diff and show. Linux enables
-Difftastic. GitHub CLI supplies the Git credential helper. When
-`~/.config/gh/config.yml` is missing, activation asks `gh` to create a
-writable config with SSH as its Git protocol. Existing files are left alone.
+Git uses `zdiff3` conflicts, rebases on pull and verifies SSH signatures. GitHub
+URLs use SSH, and GitHub CLI supplies the credential helper.
+
+Activation renames an existing `~/.gitconfig` to `~/.gitconfig.before_nix`. When
+`~/.config/gh/config.yml` is missing, it asks `gh` to create a writable config
+with SSH as its Git protocol. An existing file is left alone.
+
+### `home/common/worktrunk.nix`
+
+Installs Worktrunk with its
+[Zsh integration](../customization/shell-and-prompt.md#git-workflow-tools).
+Activation sets `skip-commit-generation-prompt` and
+`skip-shell-integration-prompt` to `true` in
+`$XDG_CONFIG_HOME/worktrunk/config.toml` (normally under `~/.config`) if they are
+missing. It holds Worktrunk's `config.toml.lock` during the update, so a
+concurrent Worktrunk save is preserved.
 
 ### `home/common/herdr.nix`
 
-The Herdr module turns off onboarding and uses writable settings so Herdr
-can save preferences.
+Installs Herdr from nixpkgs and turns off onboarding. Its settings stay writable
+so Herdr can save preferences.
 
 ### `home/common/mise.nix`
 
@@ -121,6 +169,27 @@ Helix editor: Ayu Mirage theme, relative line numbers, rulers at 100/120 chars.
 Keybindings matching VSCode conventions. Language servers: harper-ls (grammar),
 marksman, markdown-oxide, rumdl.
 
+### `home/common/htop.nix`
+
+htop with CPU, memory and swap meters on the left, tasks, load and uptime on the
+right, and kernel threads hidden.
+
+### `home/darwin.nix`
+
+The macOS entry point. It imports the shared modules and the modules in
+`home/darwin/`, except the work profile. It also enables user font configuration
+and installs two Finder Quick Actions, which open a folder in Ghostty or cmux.
+
+### `home/darwin/shell.nix`
+
+The Homebrew environment and the Oh My Zsh `brew` and `macos` plugins. See
+[Terminal Setup on macOS](../customization/shell-and-prompt.md#terminal-setup-on-macos).
+
+### `home/darwin/git.nix`
+
+Signs commits with SSH. The pager is `bat`, and `hunk pager` for `git diff` and
+`git show`.
+
 ### `home/darwin/container.nix`
 
 At login a launch agent runs `container system start --enable-kernel-install`.
@@ -128,26 +197,39 @@ The first start downloads the recommended kernel if none is configured.
 Existing kernels are preserved.
 Check `~/Library/Logs/container-system-start.log` for startup problems. In
 `~/.config/container/config.toml`, Compose gets `idle-shutdown-seconds = 30`
-under `[plugin.compose]` if absent. See the
-[interactive Zsh wrapper](../customization/shell-and-prompt.md#platform-aware-behavior)
-for runtime selection.
+under `[plugin.compose]` if absent. The module also adds the
+[Zsh function](../customization/shell-and-prompt.md#apple-container-runtime)
+that selects the runtime.
 
 ### `home/darwin/ghostty.nix`
 
-Ghostty terminal (macOS only): Ayu Mirage theme, DejaVu SansM Nerd Font size 16,
-quick terminal panel (top, 35% height). Package set to null (installed via
-Homebrew).
+Ghostty terminal: Ayu Mirage theme, DejaVu SansM Nerd Font size 16, quick
+terminal panel (top, 35% height). Homebrew installs the app.
 
 ### `home/darwin/zed.nix`
 
-Zed editor config (macOS only): package managed outside Nix, theme set to Ayu
-Mirage, VSCode keymap with Helix mode, Copilot edit predictions, and custom
-keybindings matching Helix.
+Zed editor: package managed outside Nix, theme set to Ayu Mirage, VSCode keymap
+with Helix mode, Copilot edit predictions, and custom keybindings matching
+Helix.
 
 ### `home/darwin/ssh.nix`
 
-Home Manager points SSH at the Bitwarden Desktop App Store agent and
+Home Manager points SSH at the agent of the Bitwarden Desktop App Store app and
 writes the generated settings to `~/.ssh/config.d/nix.conf`. Activation puts
 `Include ~/.ssh/config.d/nix.conf` first in the writable `~/.ssh/config`,
-outside any `Host` or `Match` block. If a different manager owns the file
+outside any `Host` or `Match` block. A missing `~/.ssh` is created with mode
+`0700`. An existing directory keeps its mode. If a different manager owns the file
 through a symlink or makes it read-only, add the include there manually.
+
+### `home/darwin/work-mac.nix`
+
+User settings of the work profile: Azure CLI, directory aliases, SSH hosts, the
+[`lab` function](../customization/shell-and-prompt.md#shell-functions) and the
+personal Git email for repositories under `~/workspace/personal/`.
+
+### `home/linux.nix`
+
+The Linux entry point. It imports the shared modules, sets the home directory
+and adds `btop`, `pstree`, `rlwrap` and `snitch`. Git uses Difftastic for diffs.
+It enables the XDG base directories and adds the system-manager and Nix profile
+directories to `PATH`.

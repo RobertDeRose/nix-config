@@ -1,9 +1,10 @@
-# Tart macOS Testing
+# macOS Guest Test
 
-Use an Apple Silicon Mac with [Tart](https://github.com/openai/tart) and
-enough space for the macOS image, the Nix store and Homebrew downloads.
-Push the current branch to a public GitHub `origin` first. The guest clones
-that branch over HTTPS. Local edits and unpushed commits are excluded.
+This test bootstraps a logged-out Mac over SSH in a disposable
+[Tart](https://github.com/openai/tart) VM. It needs an Apple Silicon Mac with
+enough space for the macOS image, the Nix store and Homebrew downloads. Like
+the Linux bootstrap test, it
+[uses the pushed branch](./testing.md#bootstrap-tests-use-the-pushed-branch).
 
 ```bash
 brew install openai/tools/tart
@@ -38,6 +39,8 @@ The test checks the switch and its exit status. It does not exercise apps
 or keyboard shortcuts after login. With no GUI session, `activateSettings`
 can log hotkey errors while returning success. Review Homebrew warnings
 separately for post-install steps that require an interactive session.
+
+## Using another image
 
 To use a pinned image, set `TART_MACOS_IMAGE` to a compatible base image.
 It must have the Tart guest agent, initial automatic login as `admin`,

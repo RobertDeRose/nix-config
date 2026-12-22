@@ -1,15 +1,14 @@
-# home/darwin/ghostty.nix
 # Ghostty terminal emulator — declarative config via home-manager.
-# macOS only: imported from home/darwin.nix. Ghostty is installed as a
-# native .app via Homebrew cask, so package = null.
-{ ... }:
+{ lib, ... }:
 {
+  programs.zsh.initContent = lib.mkOrder 980 (builtins.readFile ./ghostty.zsh);
+
   programs.ghostty = {
     enable = true;
     package = null; # installed via Homebrew cask, not nixpkgs
 
     # Disabled: cmux sets GHOSTTY_RESOURCES_DIR to a non-standard path that
-    # breaks the generated source line.  A manual fallback is in shell.nix.
+    # breaks the generated source line. ghostty.zsh handles both layouts.
     # Revert when upstream fixes: https://github.com/manaflow-ai/cmux/issues/1309
     enableZshIntegration = false;
 

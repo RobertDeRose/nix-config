@@ -2,14 +2,20 @@
 
 ## Common Issues
 
-### `darwin-rebuild switch` fails on first run
+### Unexpected files in `/etc` on the first switch
 
-On the first switch, `activate` moves the installer’s `/etc/nix/nix.conf`
+The first switch on a Mac moves the installer's `/etc/nix/nix.conf`
 and any `/etc/nix/nix.custom.conf` aside. If nix-darwin reports other
 unexpected files in `/etc`, inspect each one. For files you want nix-darwin
 to manage, rename each with a `.before-nix-darwin` suffix, preserving any
-existing backups. A copy leaves the original in the way. Retry with
-`mise run activate <hostname>` once all reported conflicts are resolved.
+existing backups. A copy leaves the original in the way.
+
+```bash
+sudo mv /etc/zshrc /etc/zshrc.before-nix-darwin
+```
+
+Retry with `mise run activate <hostname>` once all reported conflicts are
+resolved.
 
 ### Font names don't match after update
 
@@ -62,17 +68,17 @@ If using the non-App Store version, the path will be different.
 
 ### `mas` (Mac App Store CLI) errors
 
-`mas` is installed via Homebrew directly. If you see errors about Mac App
-Store apps failing to install, ensure you are signed into the App Store and
-that `mas` is up to date (`brew upgrade mas`).
+Activation runs `mas` from nixpkgs, not a copy from Homebrew. If App Store apps
+fail to install, make sure you are signed in to the App Store. To get a newer
+`mas`, run `mise run nix:up nixpkgs` and switch again.
 
-### Sudo prompts during `darwin-rebuild switch`
+### A removed Homebrew package is still installed
 
-`darwin-rebuild switch` requires root. Since the 25.05 nix-darwin release,
-activation must be run as root:
+Activation never uninstalls Homebrew packages, including those removed from
+this configuration. On the `PATH`, Homebrew's commands also come before those
+from Nix, so an old formula hides a Nix package with the same command. Remove
+it with `brew uninstall <name>`.
 
-```bash
-sudo darwin-rebuild switch --flake .
-```
+### Sudo prompts during `mise run nix:switch`
 
-The `mise run nix:switch` task handles this automatically.
+This is expected. The build runs as you, but activating a system needs root.

@@ -16,6 +16,8 @@ local linters = new Mapping<String, Step> {
   ["newlines"] = Builtins.newlines
   ["nixfmt"] = Builtins.nix_fmt
   ["pkl_format"] = Builtins.pkl_format
+  ["ruff"] = Builtins.ruff
+  ["ruff_format"] = Builtins.ruff_format
   ["shellcheck"] = Builtins.shellcheck
   ["shfmt"] = Builtins.shfmt
   ["tombi_format"] = Builtins.tombi_format
@@ -25,7 +27,6 @@ local linters = new Mapping<String, Step> {
 
 default_branch = "main"
 fail_fast = false
-exclude = List("**/mise.toml")
 
 hooks {
   ["pre-commit"] {

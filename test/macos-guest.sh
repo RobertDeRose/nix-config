@@ -1,12 +1,17 @@
 #!/usr/bin/env bash
-# Sent over SSH by bootstrap-macos.sh. All writes happen inside the clone.
+# Bootstrap a disposable Mac. Sent over SSH by bootstrap-macos.sh.
+# Never run this on a real Mac: it installs Nix and activates a new system.
 set -euo pipefail
 : "${REPO:?}" "${BRANCH:?}" "${host:?}"
 if [[ $(uname -s) != Darwin || $(id -un) != admin ]]; then
   echo "Expected the admin account in the macOS guest." >&2
   exit 1
 fi
-# A delayed automatic login could otherwise turn this into a GUI test.
+
+# Exit if anyone is logged in at the console. A delayed automatic login could
+# otherwise turn this into a GUI test.
+# Outputs:
+#   An error to stderr if a GUI session exists.
 require_headless() {
   if launchctl print "gui/$(id -u)" > /dev/null 2>&1; then
     echo "Refusing to test with a GUI session." >&2
@@ -20,6 +25,7 @@ if [[ -e /nix/receipt.json ]] || command -v nix > /dev/null; then
   exit 1
 fi
 sudo -n true
+# With CI set, activation only evaluates the host instead of switching to it.
 unset CI
 git clone --branch "$BRANCH" "https://github.com/$REPO.git" "$HOME/nix-config"
 cd "$HOME/nix-config"
@@ -27,7 +33,8 @@ git config user.name "Tart Test User"
 git config user.email "admin@localhost"
 
 # add-host preserves these files. Keep the guest's overrides beside the
-# template because easy-hosts may copy the host tree separately.
+# template because easy-hosts may copy the host tree separately. The VM has no
+# Apple account or GUI login. See docs/src/operations/tart-testing.md, step 3.
 dir="hosts/aarch64-darwin/$host"
 mkdir "$dir"
 cp templates/darwin/default.nix "$dir/template.nix"

@@ -48,7 +48,8 @@ curl -sSfL https://raw.githubusercontent.com/example/nix-config/main/bootstrap.s
 
 ### macOS
 
-1. Installs **Xcode Command Line Tools** (if missing)
+1. Installs **Xcode Command Line Tools** (if missing). If `softwareupdate`
+   offers none, it stops: run `xcode-select --install`, then bootstrap again
 2. Uses the current checkout if its GitHub `origin` matches `REPO` over HTTPS
    or SSH. Otherwise it looks in `NIX_CONFIG_DIR`, cloning there if needed.
    A mismatched origin at that path or a conflicting explicit `BRANCH` stops
@@ -70,11 +71,14 @@ curl -sSfL https://raw.githubusercontent.com/example/nix-config/main/bootstrap.s
 2. Installs mise and runs `mise run nix:init <hostname>`
 3. Installs **upstream Nix** (if missing) using the official `nix-installer`
 4. Creates `systems/<arch>-linux/<hostname>/` from the linux template (unless
-   it is already committed). Linux usernames must be lowercase POSIX names
+   it is already committed), asking for the
+   [GitHub account](../customization/adding-a-host.md) whose SSH keys can log
+   in. To bootstrap without a terminal, set `user.name`, `user.email` and
+   `github.user` with `git config --global` first. Linux usernames must be
+   lowercase POSIX names, and not `root`
 5. Checks that the activating account (`HOME_MANAGER_USER`, defaulting to
    the caller) already exists and matches the evaluated Home Manager username
-   and home directory. Both this task and `nix:switch` stop before switching
-   either configuration if these checks fail
+   and home directory. If not, it stops before switching either configuration
 6. Builds and activates **system-manager** configuration
 7. Builds and activates **home-manager** configuration
 
@@ -88,16 +92,10 @@ Before committing or pushing (including `git push -u origin host/<hostname>`):
 2. Enable the SSH agent in Bitwarden's settings.
 3. Confirm `ssh -T git@github.com` succeeds.
 
-Day-to-day changes are then applied with:
-
-```bash
-mise run nix:switch
-```
-
-If the first activation stops with "Unexpected files in /etc", move the listed
-files aside (for example
-`sudo mv /etc/zshrc /etc/zshrc.before-nix-darwin`) and rerun
-`mise run activate <hostname>`.
+From then on, apply changes with the
+[day-to-day commands](./day-to-day.md). If the first activation stopped with
+"Unexpected files in /etc", see
+[Troubleshooting](../reference/troubleshooting.md#unexpected-files-in-etc-on-the-first-switch).
 
 ## CI Mode
 

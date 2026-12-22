@@ -1,4 +1,3 @@
-# home/darwin/ssh.nix
 # macOS SSH client config with Bitwarden SSH agent integration.
 #
 # Bitwarden Desktop (Mac App Store) acts as an SSH agent — keys are
@@ -17,6 +16,7 @@
 }:
 let
   agentSocket = "${config.home.homeDirectory}/Library/Containers/com.bitwarden.desktop/Data/.bitwarden-ssh-agent.sock";
+  managedConfig = ".ssh/config.d/nix.conf";
 in
 {
   programs.ssh = {
@@ -29,12 +29,15 @@ in
 
   home.sessionVariables.SSH_AUTH_SOCK = agentSocket;
 
-  # Render programs.ssh (this file plus the host's home.nix) to
-  # ~/.ssh/config.d/nix.conf instead of ~/.ssh/config. ~/.ssh/config stays a
-  # regular, writable file that Includes it first, so tools that add hosts
-  # to it keep working.
-  home.file.".ssh/config".target = ".ssh/config.d/nix.conf";
+  # Render programs.ssh from every module to managedConfig. ~/.ssh/config stays
+  # a regular, writable file that Includes it first, so tools that add hosts to
+  # it keep working.
+  home.file.".ssh/config".target = managedConfig;
+  # linkGeneration would create ~/.ssh with the umask's permissions.
+  home.activation.sshDirectory = lib.hm.dag.entryBetween [ "linkGeneration" ] [ "writeBoundary" ] ''
+    [[ -d $HOME/.ssh ]] || run mkdir -m 700 "$HOME/.ssh"
+  '';
   home.activation.sshConfigInclude = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-    run ${pkgs.bash}/bin/bash ${../activation/ssh-include.sh}
+    run ${pkgs.bash}/bin/bash ${../activation/ssh-include.sh} ${lib.escapeShellArg "~/${managedConfig}"}
   '';
 }

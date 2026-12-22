@@ -1,0 +1,124 @@
+#!/usr/bin/env bash
+#MISE description="Build locally and deploy system config to a remote Linux host via SSH"
+#MISE quiet=true
+#MISE raw=true
+#USAGE arg "<host>" help="SSH target (e.g. rderose@192.168.1.10 or an SSH config alias)"
+#USAGE arg "[name]" help="System config name (defaults to remote hostname)"
+#USAGE flag "-d --debug" help="Show verbose output and nix traces for debugging"
+set -euo pipefail
+source scripts/lib.sh
+
+target_host="${usage_host:?}"
+config_name="${usage_name:-}"
+repo="$(git rev-parse --show-toplevel)"
+
+system_manager=("$repo/result/bin/system-manager" --target-host "$target_host" switch)
+if [[ ${usage_debug:-} == true ]]; then
+  NIX_FLAGS+=(--show-trace --verbose)
+  system_manager+=(--nix-option show-trace true --verbose)
+fi
+
+# If no config name given, resolve it from the remote hostname
+if [[ -z $config_name ]]; then
+  config_name="$(ssh "$target_host" hostname -s)"
+  echo "==> Detected remote hostname: $config_name"
+fi
+
+if ! valid_hostname "$config_name"; then
+  echo "ERROR: Invalid Linux config name '$config_name'." >&2
+  echo "       Use a single DNS-label hostname matching systems/*-linux/<name>." >&2
+  exit 1
+fi
+
+shopt -s nullglob
+host_dirs=("$repo"/systems/*-linux/"$config_name"/)
+shopt -u nullglob
+
+if [[ ${#host_dirs[@]} -eq 0 ]]; then
+  cat >&2 << EOF
+ERROR: Linux host config '$config_name' does not exist in this repo.
+
+Expected to find a host directory matching:
+  systems/*-linux/$config_name
+
+Add it first, for example:
+  mise run add-host $config_name linux aarch64
+  # or
+  mise run add-host $config_name linux x86_64
+EOF
+  exit 1
+fi
+
+if [[ ${#host_dirs[@]} -ne 1 ]]; then
+  echo "ERROR: Linux host config '$config_name' matched multiple host directories." >&2
+  printf '  %s\n' "${host_dirs[@]}" >&2
+  echo "Choose a unique hostname under systems/*-linux/." >&2
+  exit 1
+fi
+
+if ! account="$(managed_account "$repo" "$config_name")"; then
+  echo "ERROR: Could not evaluate the Home Manager configuration '$config_name'." >&2
+  echo "       Expected flake target: .#homeConfigurations.\"$config_name\"" >&2
+  exit 1
+fi
+hm_user="${account%%$'\n'*}"
+hm_home="${account#*$'\n'}"
+
+user_nix="${host_dirs[0]}user.nix"
+github_username="$(nix eval "${NIX_FLAGS[@]}" --raw --file "$user_nix" githubUsername)"
+if ! validate_username linux "$hm_user" || ! validate_github_username "$github_username"; then
+  echo "       Correct it in $user_nix." >&2
+  exit 1
+fi
+
+echo "==> Host '$config_name' will use GitHub SSH keys from: $github_username"
+echo "==> Checking GitHub SSH keys for $github_username..."
+if ! keys="$(curl -fsSL --connect-timeout 5 --max-time 10 "https://github.com/$github_username.keys")"; then
+  echo "ERROR: Failed to fetch GitHub SSH keys for $github_username" >&2
+  echo "       Ensure the username is correct and GitHub is reachable before first deploy." >&2
+  exit 1
+fi
+
+if [[ -z $keys ]]; then
+  echo "ERROR: GitHub user '$github_username' has no public SSH keys." >&2
+  echo "       Add at least one SSH key to https://github.com/settings/keys before first deploy." >&2
+  exit 1
+fi
+
+echo "==> Checking Nix on remote host..."
+if ! ssh -o BatchMode=yes -o ConnectTimeout=5 "$target_host" true 2> /dev/null; then
+  ssh-copy-id "$target_host"
+fi
+
+# Pass the script as an argument, because sudo needs the terminal on stdin to
+# ask for a password. The quoting leaves every expansion to the target.
+setup="$(cat scripts/lib.sh scripts/setup-remote-nix.sh)"
+cache_conf="$(cache_nix_conf)"
+ssh -t "$target_host" "bash -c $(shell_quote "$setup") setup-remote-nix $(shell_quote "$cache_conf")"
+
+echo "==> Building system-manager from flake..."
+nix build "${NIX_FLAGS[@]}" ".#system-manager" --out-link "$repo/result"
+
+system_manager+=(--flake ".#systemConfigs.\"$config_name\"")
+ssh_user="$(ssh -G "$target_host" | sed -n 's/^user //p' | head -n 1)"
+if [[ $ssh_user != root ]]; then
+  system_manager+=(--ask-sudo-password)
+fi
+
+echo "==> Deploying system config '$config_name' to $target_host..."
+"${system_manager[@]}"
+
+echo "==> Building home-manager activation for '$config_name'..."
+home_target=".#homeConfigurations.\"$config_name\".activationPackage"
+nix build "${NIX_FLAGS[@]}" "$home_target" --out-link "$repo/.hm-result"
+hm_store_path="$(nix path-info "${NIX_FLAGS[@]}" "$home_target")"
+
+echo "==> Activating home-manager for '$hm_user' on $target_host..."
+nix copy "${NIX_FLAGS[@]}" --to "ssh://$target_host" "$hm_store_path"
+# shellcheck disable=SC2029 # The quoting leaves every expansion to the target.
+{
+  echo 'set -euo pipefail'
+  cat scripts/lib.sh
+  # shellcheck disable=SC2016 # The target expands its own arguments.
+  echo 'activate_home "$@"'
+} | ssh "$target_host" "bash -s -- $(shell_quote "$hm_user") $(shell_quote "$hm_home") $(shell_quote "$hm_store_path/activate")"

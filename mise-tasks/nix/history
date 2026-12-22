@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+#MISE description="List all system profile generations"
+#MISE quiet=true
+set -euo pipefail
+source scripts/lib.sh
+
+profile="$(system_profile)"
+sudo -H nix-env --list-generations --profile "$profile"

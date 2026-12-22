@@ -1,39 +1,43 @@
 #!/usr/bin/env bash
+# Build this machine's flake outputs, so CI can push them to the binary cache.
+# Run it from the repository root of a disposable CI checkout. It creates local
+# accounts for the hosts and can stage a generated host.
 set -euo pipefail
 
-SYSTEM="$1"
-
+# Build one output without leaving a result link.
+# Arguments:
+#   $1: Flake installable.
+# Outputs:
+#   Progress to stdout.
 build_target() {
   local target="$1"
 
   echo "==> Building ${target}"
-  nix build --accept-flake-config --no-link "$target"
+  nix build --no-link "$target"
 }
 
-collect_hosts() {
-  local dir="$1"
-
-  if [ ! -d "$dir" ]; then
-    return 0
-  fi
-
-  for path in "$dir"/*; do
-    [ -d "$path" ] || continue
-    basename "$path"
-  done | sort
-}
-
+# List the hosts configured for this platform.
+# Globals:
+#   HOSTS_DIR: Directory with one subdirectory per host. It can be missing.
+#   hosts: Set to the host names.
 read_hosts() {
-  local dir="$1"
-  local host
+  local path
 
   hosts=()
-  while IFS= read -r host; do
-    [ -n "$host" ] || continue
-    hosts+=("$host")
-  done < <(collect_hosts "$dir")
+  for path in "$HOSTS_DIR"/*; do
+    [ -d "$path" ] || continue
+    hosts+=("$(basename "$path")")
+  done
 }
 
+# Read one field of a host's user.nix.
+# Arguments:
+#   $1: Host directory.
+#   $2: Field name.
+# Outputs:
+#   The field's value.
+# Returns:
+#   Non-zero if the file or field is missing.
 read_user_field() {
   local host_dir="$1"
   local field="$2"
@@ -45,6 +49,10 @@ read_user_field() {
     "let user = import (builtins.toPath \"$user_file\"); in user.${field}"
 }
 
+# Create a Linux account unless it exists.
+# Arguments:
+#   $1: Username.
+#   $2: Full name.
 ensure_linux_user() {
   local username="$1"
   local fullname="$2"
@@ -56,6 +64,10 @@ ensure_linux_user() {
   sudo useradd --create-home --comment "$fullname" --shell /bin/bash "$username"
 }
 
+# Create a macOS account unless it exists.
+# Arguments:
+#   $1: Username.
+#   $2: Full name.
 ensure_darwin_user() {
   local username="$1"
   local fullname="$2"
@@ -76,105 +88,74 @@ ensure_darwin_user() {
   sudo createhomedir -c -u "$username" > /dev/null 2>&1 || true
 }
 
-ensure_runner_user() {
-  local username="$1"
-  local fullname="$2"
-
-  [ -n "$username" ] || return 0
-
-  case "$(uname -s)" in
-    Darwin)
-      ensure_darwin_user "$username" "$fullname"
-      ;;
-
-    Linux)
-      ensure_linux_user "$username" "$fullname"
-      ;;
-  esac
-}
-
+# Create the account a host is configured for, if its user.nix names one.
+# Globals:
+#   OS, HOSTS_DIR
+# Arguments:
+#   $1: Host name.
 prepare_host_user() {
-  local host_dir="$1"
+  local host_dir="$HOSTS_DIR/$1"
   local username fullname
 
   username="$(read_user_field "$host_dir" username 2> /dev/null || true)"
   fullname="$(read_user_field "$host_dir" fullname 2> /dev/null || true)"
 
   if [ -n "$username" ]; then
-    ensure_runner_user "$username" "${fullname:-$username}"
+    "ensure_${OS}_user" "$username" "${fullname:-$username}"
   fi
 }
 
 # Stage a template host so an empty platform still exercises the cache build.
 # Globals:
-#   SYSTEM, CACHE_REFRESH_FULLNAME, CACHE_REFRESH_EMAIL, CACHE_REFRESH_GITHUB_USERNAME
+#   SYSTEM, OS, HOSTS_DIR
+#   CACHE_REFRESH_FULLNAME, CACHE_REFRESH_EMAIL, CACHE_REFRESH_GITHUB_USERNAME
+#   hosts: Set to the generated host name.
 # Outputs:
-#   Generated hostname on stdout and progress on stderr.
+#   Progress to stdout.
 generate_host() {
-  local os hostname user fullname email github_username host_dir
+  local hostname="cache-refresh-${SYSTEM//_/-}"
+  local host_dir="$HOSTS_DIR/$hostname"
 
-  os="${SYSTEM#*-}"
-  hostname="cache-refresh-${SYSTEM//_/-}"
-  user="$(whoami)"
-  fullname="${CACHE_REFRESH_FULLNAME:-CI User}"
-  email="${CACHE_REFRESH_EMAIL:-ci@localhost}"
-  github_username="${CACHE_REFRESH_GITHUB_USERNAME:-RobertDeRose}"
-  host_dir="$([ "$os" = "darwin" ] && printf 'hosts/%s/%s' "$SYSTEM" "$hostname" || printf 'systems/%s/%s' "$SYSTEM" "$hostname")"
-
-  echo "No hosts found for ${SYSTEM}; generating ${hostname}" >&2
-
+  echo "No hosts found for ${SYSTEM}; generating ${hostname}"
   mkdir -p "$host_dir"
-  cp -R "templates/${os}/." "$host_dir/"
+  cp -R "templates/${OS}/." "$host_dir/"
 
   cat > "$host_dir/user.nix" << EOF
 {
-  username = "$user";
-  fullname = "$fullname";
-  useremail = "$email";
-  githubUsername = "$github_username";
+  username = "$(whoami)";
+  fullname = "${CACHE_REFRESH_FULLNAME:-CI User}";
+  useremail = "${CACHE_REFRESH_EMAIL:-ci@localhost}";
+  githubUsername = "${CACHE_REFRESH_GITHUB_USERNAME:-RobertDeRose}";
 }
 EOF
 
+  # Flakes only see tracked or staged files.
   git add "$host_dir"
-
-  printf '%s\n' "$hostname"
+  hosts=("$hostname")
 }
 
-case "$SYSTEM" in
-  aarch64-darwin | aarch64-linux | x86_64-linux)
-    ;;
-
-  *)
-    echo "Unsupported system: $SYSTEM" >&2
-    exit 1
-    ;;
+SYSTEM="$(bash ./bootstrap.sh --print-platform)"
+OS="${SYSTEM#*-}"
+case "$OS" in
+  darwin) HOSTS_DIR="hosts/$SYSTEM" ;;
+  linux) HOSTS_DIR="systems/$SYSTEM" ;;
 esac
+echo "Refreshing cache targets for $SYSTEM"
 
-case "$SYSTEM" in
-  aarch64-darwin)
-    read_hosts "hosts/$SYSTEM"
+read_hosts
+if [ "${#hosts[@]}" -eq 0 ]; then
+  generate_host
+fi
 
-    if [ "${#hosts[@]}" -eq 0 ]; then
-      hosts=("$(generate_host)")
-    fi
-
-    for host in "${hosts[@]}"; do
-      prepare_host_user "hosts/$SYSTEM/$host"
+for host in "${hosts[@]}"; do
+  prepare_host_user "$host"
+  case "$OS" in
+    darwin)
       build_target ".#darwinConfigurations.\"${host}\".system"
-    done
-    ;;
-
-  aarch64-linux | x86_64-linux)
-    read_hosts "systems/$SYSTEM"
-
-    if [ "${#hosts[@]}" -eq 0 ]; then
-      hosts=("$(generate_host)")
-    fi
-
-    for host in "${hosts[@]}"; do
-      prepare_host_user "systems/$SYSTEM/$host"
+      ;;
+    linux)
       build_target ".#systemConfigs.\"${host}\""
       build_target ".#homeConfigurations.\"${host}\".activationPackage"
-    done
-    ;;
-esac
+      ;;
+  esac
+done

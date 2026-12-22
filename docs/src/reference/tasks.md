@@ -1,54 +1,63 @@
 # Task Reference
 
-All tasks are defined in `mise.toml` and are safest to run as
-`mise run <task>`.
+Run a task with `mise run <task>`, and add `--help` to see its arguments and
+flags. `mise tasks` lists the public tasks, and `mise tasks --hidden` includes
+the internal ones.
+
+One-line tasks are defined in `mise.toml`. The others are executable scripts in
+`mise-tasks/`, where a nested path becomes the task name: `mise-tasks/nix/switch`
+is `nix:switch`. In a script, `#MISE` lines hold the settings and `#USAGE` lines
+the arguments.
 
 ## Bootstrap & Host Management
 
 | Task | Description |
 |------|-------------|
-| `nix:init` | Full bootstrap pipeline (`install-nix`, then `add-host`, then `activate`) |
-| `add-host` | Create missing host files and commit outside CI (hidden) |
+| `nix:init <hostname>` | Full bootstrap pipeline (`install-nix`, then `add-host`, then `activate`) |
+| `add-host [hostname] [os] [arch]` | [Create missing host files](../customization/adding-a-host.md) and commit outside CI (hidden) |
 | `install-nix` | Install upstream Nix if missing (hidden) |
-| `hm-user` | Validate the Linux account and home before a local switch (hidden) |
-| `activate` | Activate a host config, eval-only in CI (hidden) |
+| `activate [hostname]` | Activate a host config, eval-only in CI (hidden) |
 
 ## Day-to-Day
 
 | Task | Description |
 |------|-------------|
-| `nix:switch` | Apply config on the current machine |
-| `nix:debug` | Apply config with traces and verbose logging, including the Linux system build |
-| `nix:dry-run` | Dry-run a build target or the current host config |
-| `nix:check-cache` | Check whether a store path exists in configured substituters |
-| `nix:deploy` | Build locally and deploy system config to a remote Linux host |
+| `nix:switch` | [Apply the config](../operations/day-to-day.md#applying-changes) on the current machine |
+| `nix:debug` | Same as `nix:switch`, with traces and verbose output |
+| `nix:dry-run [target]` | Dry-run a flake target, by default the current host's system config |
+| `nix:check-cache <path>` | Check whether a store path exists in configured substituters |
+| `nix:deploy <host> [name]` | [Build here and deploy](../operations/remote-deployment.md) the system and Home Manager configs to a remote Linux host |
 
 ## Maintenance
 
 | Task | Description |
 |------|-------------|
-| `nix:up` | Update a single flake input, or all inputs if none specified |
-| `nix:history` | List system profile generations via `nix-env` |
-| `nix:repl` | Open a nix repl with nixpkgs |
-| `nix:clean` | Remove system generations older than a retention window |
-| `nix:gc` | Garbage-collect unused store entries across the machine |
+| `nix:up [input]` | Update a single flake input, or all inputs if none specified |
+| `nix:history` | List system profile generations |
+| `nix:repl` | Open a Nix REPL with nixpkgs |
+| `nix:clean [older_than]` | [Delete old system generations](../operations/day-to-day.md#cleaning-up) |
+| `nix:gc [older_than]` | [Delete old system and user generations](../operations/day-to-day.md#cleaning-up) and unreferenced store paths |
 | `nix:gcroot` | List auto GC roots |
 | `nix:fmt` | Format all `.nix` files with the configured formatter |
-| `nix:trust` | Repair: add current user to Nix trusted-users (not part of `nix:init`) |
+| `nix:trust` | Repair a Nix that `install-nix` did not set up: trust the current user in `/etc/nix/nix.conf` and restart the daemon. Refuses if the system configuration manages that file |
 | `nix:uninstall` | Fully uninstall Nix from the system |
 
-## Disposable guest tests (Apple Silicon only)
+## Tests
+
+The `test:*` guest tests need an Apple Silicon Mac. See
+[Testing](../operations/testing.md).
 
 | Task | Description |
 |------|-------------|
-| `test:image` | Build the Apple Container Linux test image (hidden) |
-| `test:bootstrap` | Run Linux bootstrap validation in an Apple container |
-| `test:bootstrap:macos` | [Bootstrap a logged-out Mac over SSH in Tart](../operations/tart-testing.md) |
-| `test:deploy` | Run Apple Container remote deployment validation |
+| `test` | Run the regression suite with stubbed system commands |
+| `test:image` | Build the Linux test image (hidden) |
+| `test:bootstrap [hostname]` | Bootstrap a disposable Linux guest |
+| `test:deploy` | Deploy to a disposable Linux guest |
+| `test:bootstrap:macos [hostname]` | [Bootstrap a disposable macOS guest](../operations/tart-testing.md) |
 
 ## Documentation
 
 | Task | Description |
 |------|-------------|
 | `docs:build` | Build the mdBook documentation site |
-| `docs:serve` | Serve docs locally with hot-reload |
+| `docs:serve [port]` | Serve docs locally with hot-reload |

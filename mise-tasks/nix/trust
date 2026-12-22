@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+#MISE description="Repair a Nix that install-nix did not set up: trust the current user and restart the daemon"
+#MISE quiet=true
+#MISE raw=true
+set -euo pipefail
+source scripts/lib.sh
+
+# CI runners are already trusted; skip to avoid sudo prompts.
+[[ ${CI:-false} != true ]] || exit 0
+
+user="$(whoami)"
+
+if [[ -e /run/current-system/darwin-version ]]; then
+  if nix_trusts_user "$user"; then
+    echo "'$user' is already a trusted user."
+    exit 0
+  fi
+  echo "==> nix-darwin is active; trusted-users is managed by the system config." >&2
+  echo "Run 'mise run activate' to apply any pending nix-darwin changes." >&2
+  exit 1
+fi
+
+echo "==> Ensuring Nix trusts '$user'..."
+trust_nix_user "$user"
+
+echo "==> Restarting nix daemon..."
+restart_nix_daemon
+
+echo "Done. '$user' is now a trusted nix user."

@@ -1,2 +1,8 @@
-- Use Apple’s `container` CLI for runs, builds and image pulls. Use `container compose` for Compose.
-- Do not install, start or suggest reinstalling Docker Desktop.
+
+## macOS containers
+
+- Docker Desktop is intentionally not installed. For any container work, use Apple's `container` CLI
+  (`container run`, `container build`, `container image pull`, ...) instead of `docker`.
+- For Docker Compose work, use the `container compose` plugin (`container compose up -d`,
+  `container compose ps`, ...) instead of `docker compose` or `docker-compose`.
+- Do not install, start, or suggest reinstalling Docker Desktop.

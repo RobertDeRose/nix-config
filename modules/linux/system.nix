@@ -1,4 +1,3 @@
-# modules/linux/system.nix
 # Shared system-manager config for headless Ubuntu servers.
 # Uses NixOS-style module options, applied via system-manager.
 {
@@ -10,7 +9,7 @@
   ...
 }:
 let
-  cache = import ../common/cache.nix;
+  cache = lib.importJSON ../common/cache.json;
   validUsername = builtins.match "[a-z_][a-z0-9_-]*" username != null && username != "root";
   validGithubUsername =
     builtins.match "[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?" githubUsername != null;

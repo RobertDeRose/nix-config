@@ -1,9 +1,9 @@
 # Git Hooks
 
 This repo uses [hk](https://hk.jdx.dev/) for pre-commit and lint checks.
-Configuration lives in `hk.pkl`. Its global exclusion for `mise.toml` also
-excludes the embedded task scripts. Run `bash test/run.sh` to exercise
-bootstrap, platform checks and activation logic in temporary directories.
+The checks are configured in `hk.pkl`, and `mise.toml` pins the tools they use.
+The pre-commit hook fixes what it can in the staged files. [CI](./ci.md) runs
+the same checks on every file.
 
 ## Setup
 
@@ -25,17 +25,28 @@ hk fix -a
 
 ## Configured Checks
 
+Shell and Python files are also recognized by their shebang, so the task
+scripts in `mise-tasks/` are checked too.
+
 ### Formatting
 
-| Check | Files | What it does |
-|-------|-------|-------------|
-| `nixfmt` | `**/*.nix` | Format Nix files |
-| `shfmt` | `**/*.sh` | Format shell scripts |
-| `pkl_format` | `**/*.pkl` | Format Pkl files |
-| `tombi_format` | `**/*.toml` | Format TOML files |
-| `tombi` | `**/*.toml` | Lint TOML files |
-| `actionlint` | `.github/workflows/*.yml` | Lint GitHub Actions |
-| `shellcheck` | `**/*.sh` | Lint shell scripts |
+| Check | Files |
+|-------|-------|
+| `nixfmt` | Nix |
+| `shfmt` | Bash and Zsh |
+| `ruff_format` | Python |
+| `pkl_format` | Pkl |
+| `tombi_format` | TOML |
+| `mise` | mise configuration (`mise fmt`) |
+
+### Linting
+
+| Check | Files |
+|-------|-------|
+| `shellcheck` | Bash |
+| `ruff` | Python |
+| `tombi` | TOML |
+| `actionlint` | GitHub Actions workflows |
 
 ### Security & Hygiene
 

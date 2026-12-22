@@ -1,4 +1,3 @@
-# modules/darwin/system.nix
 # macOS-only system configuration (Dock, Finder, trackpad, fonts, etc.)
 # All options: https://daiderd.com/nix-darwin/manual/index.html#sec-options
 {
@@ -187,21 +186,23 @@ in
         wvous-tl-corner = 10; # Put Display to Sleep
         wvous-tr-corner = 14; # Quick Note
         tilesize = 65;
-        persistent-apps = [
-          "/Applications/ChatGPT.app"
-          "/Applications/Ghostty.app"
-          "/Applications/Orca.app"
-          "/Applications/T3 Code (Nightly).app"
-          "/Applications/Muse.app"
-          "/Applications/cmux.app"
-          "/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app"
-          "/System/Applications/Mail.app"
-          "/Applications/Microsoft Outlook.app"
-          "/Applications/Microsoft Teams.app"
-          "/System/Applications/Messages.app"
-          "/Applications/Cisco/Cisco Secure Client.app"
-          "/System/Applications/Siri AI.app"
-          "/System/Applications/System Settings.app"
+        # Ordered groups, so that a profile can place its apps between them.
+        persistent-apps = lib.mkMerge [
+          [
+            "/Applications/ChatGPT.app"
+            "/Applications/Ghostty.app"
+            "/Applications/Orca.app"
+            "/Applications/T3 Code (Nightly).app"
+            "/Applications/Muse.app"
+            "/Applications/cmux.app"
+            "/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app"
+            "/System/Applications/Mail.app"
+          ]
+          (lib.mkOrder 1200 [ "/System/Applications/Messages.app" ])
+          (lib.mkOrder 1400 [
+            "/System/Applications/Siri AI.app"
+            "/System/Applications/System Settings.app"
+          ])
         ];
         persistent-others = [
           {
@@ -219,6 +220,8 @@ in
         _FXShowPosixPathInTitle = true;
         _FXSortFoldersFirst = true;
         _FXSortFoldersFirstOnDesktop = true;
+        # Finder reads this before the global value below, so it hides hidden
+        # files while open and save dialogs show them.
         AppleShowAllFiles = false;
         FXDefaultSearchScope = "SCcf";
         FXEnableExtensionChangeWarning = false;

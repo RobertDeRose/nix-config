@@ -1,18 +1,10 @@
-# home/common/default.nix
 # Shared home-manager config — imported by both home/darwin.nix and home/linux.nix.
 {
-  config,
   lib,
   pkgs,
   username,
   ...
 }:
-let
-  seedToml = pkgs.callPackage ../activation/seed-toml.nix {
-    inherit lib;
-    worktrunkLock = true;
-  };
-in
 {
   imports = [
     ./core.nix
@@ -22,7 +14,11 @@ in
     ./herdr.nix
     ./htop.nix
     ./shell.nix
+    ./worktrunk.nix
   ];
+
+  # Pass Home Manager's lib, because callPackage would supply one without lib.hm.
+  _module.args.seedToml = pkgs.callPackage ../activation/seed-toml.nix { inherit lib; };
 
   home = {
     inherit username;
@@ -31,17 +27,6 @@ in
     stateVersion = "25.11";
     # Keep the home state version stable while tracking unstable packages.
     enableNixpkgsReleaseCheck = false;
-  };
-
-  programs.worktrunk = {
-    enable = true;
-    enableZshIntegration = true;
-    enableBashIntegration = false;
-  };
-
-  home.activation.worktrunkConfig = seedToml "${config.xdg.configHome}/worktrunk/config.toml" {
-    skip-commit-generation-prompt = true;
-    skip-shell-integration-prompt = true;
   };
 
   programs.home-manager.enable = true;

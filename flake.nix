@@ -35,16 +35,6 @@
       inputs.darwin.follows = "darwin";
     };
 
-    llmagents = {
-      url = "github:numtide/llm-agents.nix";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-
-    worktrunk = {
-      url = "github:max-sixty/worktrunk";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-
     # Provide a default pin for system-manager so all evaluators
     # use lockfile revisions instead of GitHub HEAD lookups.
     system-manager = {
@@ -187,7 +177,8 @@
         autoConstruct = true;
         path = ./hosts;
 
-        # easy-hosts may copy the discovery tree separately from the flake.
+        # easy-hosts copies hosts/ to its own store path, so a host module cannot
+        # import ../../modules. It takes shared modules from these arguments.
         shared.specialArgs = {
           darwinHost = ./modules/darwin/host.nix;
           workMac = ./modules/darwin/work-mac.nix;
@@ -219,7 +210,6 @@
                       mkdir -p "$(dirname "$target")"
                       mv "$1" "$target"
                     ''}";
-                    # modules/darwin/host.nix supplies each host’s user metadata.
                   }
                 )
               ]

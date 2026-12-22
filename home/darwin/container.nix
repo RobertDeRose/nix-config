@@ -2,20 +2,17 @@
 {
   config,
   lib,
-  pkgs,
+  osConfig,
+  seedToml,
   ...
 }:
-let
-  seedToml = pkgs.callPackage ../activation/seed-toml.nix { inherit lib; };
-in
 {
   programs.zsh.initContent = lib.mkAfter (builtins.readFile ./container.zsh);
 
-  home.activation.containerConfig =
-    seedToml "${config.home.homeDirectory}/.config/container/config.toml"
-      {
-        plugin.compose.idle-shutdown-seconds = 30;
-      };
+  home.activation.containerConfig = seedToml {
+    path = "${config.xdg.configHome}/container/config.toml";
+    defaults.plugin.compose.idle-shutdown-seconds = 30;
+  };
 
   # Apple Container: launchd forgets the services `container system start`
   # bootstraps on logout or reboot, so start them again at login. A second
@@ -25,7 +22,7 @@ in
     enable = true;
     config = {
       ProgramArguments = [
-        "/opt/homebrew/bin/container"
+        "${osConfig.homebrew.prefix}/bin/container"
         "system"
         "start"
         "--enable-kernel-install"

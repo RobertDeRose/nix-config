@@ -1,0 +1,2 @@
+# Check the variables and functions that scripts use from their sourced helpers.
+external-sources=true

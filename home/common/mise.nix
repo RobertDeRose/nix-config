@@ -1,8 +1,5 @@
 # Shared mise configuration.
 {
-  ...
-}:
-{
   # Let mise request GitHub credentials only when it needs them instead of
   # exporting a token in every interactive shell.
   # Keep the existing global mise config separate from Home Manager; mise

@@ -1,7 +1,7 @@
 # Theme Consistency
 
 The [Ayu Mirage](https://github.com/ayu-theme) color palette is used across all
-configured editors and terminals. The prompts use their own palettes.
+configured editors and terminals. The prompt uses its own palette.
 
 ## Where Ayu Mirage Is Applied
 
@@ -32,7 +32,5 @@ To switch to a different color scheme:
 
 Then apply with `mise run nix:switch`.
 
-Zsh prompt colors live in `home/common/shell.nix`. Home Manager builds
-`~/.config/starship.toml` from `dotfiles/starship/maison.toml`. Keep that
-file out of Maison’s active dotfile mapping. See
-[Shell and Prompt](./shell-and-prompt.md#prompt) to opt in from Bash.
+The [prompt](./shell-and-prompt.md#prompt) colors are in
+`home/common/zsh/prompt.zsh`.

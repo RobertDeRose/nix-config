@@ -1,4 +1,3 @@
-# home/common/core.nix
 # Cross-platform CLI tools and programs — works on macOS and Linux.
 {
   pkgs,
@@ -51,7 +50,7 @@
     };
 
     # modern replacement for 'ls'. The `ls`/`ll`/`la`/`lla` names come from
-    # the `ls` wrapper in shell.nix, so Home Manager's eza aliases stay off.
+    # the `ls` wrapper in zsh/ls.zsh, so Home Manager's eza aliases stay off.
     eza = {
       enable = true;
       git = true;
@@ -60,11 +59,10 @@
     };
   };
 
+  # Git also uses these for commit messages and rebase todo lists.
   home.sessionVariables = {
     VISUAL = "hx";
     EDITOR = "hx";
-    GIT_EDITOR = "hx";
-    GIT_SEQUENCE_EDITOR = "hx";
   };
 
   home.file = {

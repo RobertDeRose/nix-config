@@ -2,24 +2,30 @@
 # Run a real macOS switch over SSH in a disposable Apple Silicon VM.
 set -euo pipefail
 
+source scripts/lib.sh
+source test/lib.sh
+source test/bootstrap-source.sh
+
 host=${1:-ci-bootstrap}
 if [[ $(uname -s) != Darwin || $(uname -m) != arm64 ]] || ! command -v tart > /dev/null; then
   echo "Requires Apple Silicon macOS and Tart (brew install openai/tools/tart)." >&2
   exit 1
 fi
-if [[ ! $host =~ ^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$ ]]; then
+if ! valid_hostname "$host"; then
   echo "Expected a single DNS label for the test hostname." >&2
   exit 1
 fi
-# shellcheck disable=SC1091 # hk checks the shared branch helper separately.
-source test/bootstrap-source.sh
+resolve_bootstrap_source
 
-vm="nix-test-$(uuidgen | tr '[:upper:]' '[:lower:]')"
+vm="$(new_guest_name)"
 work=$(mktemp -d)
 runner=
 cloned=false
 
 # Stop only the foreground Tart process started by this test.
+# Globals:
+#   vm: Clone to stop.
+#   runner: PID of its tart run process. Cleared once it has exited.
 stop_vm() {
   if [[ -n $runner ]]; then
     if kill -0 "$runner" 2> /dev/null; then
@@ -30,6 +36,15 @@ stop_vm() {
   fi
 }
 
+# Delete the clone and temporary keys from the EXIT trap.
+# Globals:
+#   vm: Clone to delete.
+#   cloned: Whether this run created it.
+#   work: Directory of temporary keys.
+# Outputs:
+#   An error to stderr if the clone is left behind.
+# Returns:
+#   Exits with the script's status, or 1 if the clone cannot be deleted.
 cleanup() {
   local status=$?
   trap '' INT TERM HUP
@@ -38,29 +53,48 @@ cleanup() {
     echo "Failed to delete Tart VM $vm" >&2
     status=1
   fi
-  rm -f "$work/id" "$work/id.pub" "$work/known_hosts"
-  rmdir "$work"
+  rm -rf "$work"
   exit "$status"
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM HUP
 
+# Boot the clone without a window.
+# Globals:
+#   vm: Clone to boot.
+#   runner: Set to the PID of its tart run process.
 start_vm() {
   tart run "$vm" --no-graphics --no-clipboard < /dev/null &
   runner=$!
 }
 
+# Run a readiness check, but end the wait early once Tart has exited.
+# Globals:
+#   runner: PID of the tart run process.
+# Arguments:
+#   Readiness command.
+# Returns:
+#   The command's status, or zero if Tart is no longer running.
+ready_or_exited() {
+  ! kill -0 "$runner" 2> /dev/null || "$@"
+}
+
 # Wait for the guest agent on setup boot or SSH on the logged-out boot.
+# Globals:
+#   vm: Clone to name in the error.
+#   runner: PID of its tart run process.
+# Arguments:
+#   Command that succeeds once the guest is ready.
+# Outputs:
+#   On failure, an error and the output of one last attempt.
+# Returns:
+#   1 if the guest exits or is not ready in time.
 wait_for_guest() {
-  local deadline=$((SECONDS + 180))
-  until "$@" > /dev/null 2>&1; do
-    if ! kill -0 "$runner" 2> /dev/null || ((SECONDS >= deadline)); then
-      echo "Guest $vm failed to become ready for $1." >&2
-      "$@" || true
-      return 1
-    fi
-    sleep 2
-  done
+  if ! wait_until 180 ready_or_exited "$@" || ! kill -0 "$runner" 2> /dev/null; then
+    echo "Guest $vm failed to become ready for $1." >&2
+    "$@" || true
+    return 1
+  fi
 }
 
 echo "==> Cloning macOS for $vm"
