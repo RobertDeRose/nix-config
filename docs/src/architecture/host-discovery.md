@@ -22,10 +22,12 @@ easy-hosts copies `hosts/` to its own store path, so a host cannot import
 modules by a relative path such as `../../modules`. The flake passes the shared
 modules as arguments instead:
 
-- `darwinHost` is `modules/darwin/host.nix`. Every host imports it with its own
-  directory, as in the template. It loads `user.nix` for both system and Home
+- `darwinHost` is `modules/darwin/host.nix`. The template imports it with the
+  host's own directory. It loads `user.nix` for both system and Home
   Manager settings and imports `home.nix` when present.
 - `workMac` is `modules/darwin/work-mac.nix`, the profile that work Macs import.
+- `hmDarwinModule` is `home/darwin.nix`. Only hosts made from an older template
+  import it directly.
 
 ## Linux Hosts (custom discovery)
 

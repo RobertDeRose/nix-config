@@ -4,7 +4,7 @@
 
 On macOS the flake loads four modules from `modules/darwin/`: `config.nix`
 (Nix daemon), `system.nix` (macOS defaults and fonts), `apps.nix` (Homebrew
-catalog) and `container.nix` (container plugin registration). Each host adds
+catalog) and `container.nix` (container plugin registration). The template adds
 `host.nix`, which connects its user and optional home overrides. Work Macs also
 import `work-mac.nix`. [Host Discovery](./host-discovery.md) explains how hosts
 reach these two modules.

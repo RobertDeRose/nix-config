@@ -181,6 +181,8 @@
         # import ../../modules. It takes shared modules from these arguments.
         shared.specialArgs = {
           darwinHost = ./modules/darwin/host.nix;
+          # Hosts made from the template before darwinHost import this directly.
+          hmDarwinModule = ./home/darwin.nix;
           workMac = ./modules/darwin/work-mac.nix;
         };
 
