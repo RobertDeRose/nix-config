@@ -89,12 +89,30 @@ validate_github_username() {
 # Add the Nix installer's profile to this shell's environment.
 # Globals:
 #   PATH and the NIX_* variables: Set by the profile script.
+# Outputs:
+#   An error to stderr if the profile is missing.
+# Returns:
+#   Non-zero if the profile is missing.
 load_nix_profile() {
+  local profile=/nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh
+  # With errexit, Bash 3.2 exits on a missing file even if the caller handles it.
+  if [[ ! -r $profile ]]; then
+    echo "ERROR: The Nix profile script $profile is missing." >&2
+    return 1
+  fi
   # The profile script reads variables that might be unset.
   set +u
-  # shellcheck disable=SC1091 # Only exists once Nix is installed.
-  source /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh
+  # shellcheck disable=SC1090 # Only exists once Nix is installed.
+  source "$profile"
   set -u
+}
+
+# Explain how to recover from an installation that the installer won't repeat.
+# Outputs:
+#   The error to stderr. It names the machine, which can be a deployment target.
+report_broken_nix() {
+  echo "ERROR: Nix is installed but does not work on '$(uname -n)'." >&2
+  echo '       If its installation was interrupted, run "sudo /nix/nix-installer uninstall" there and try again.' >&2
 }
 
 # Give the Nix daemon up to 30 seconds to answer. A stopped daemon leaves its

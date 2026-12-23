@@ -5,6 +5,45 @@
 set -euo pipefail
 source scripts/lib.sh
 
+# Give accounts a login shell that outlives the Nix store. The system-manager
+# "deactivate" command does this too, but it also erases the passwords of all
+# managed accounts and root, which can lock you out of a remote host.
+# Returns:
+#   Non-zero if the accounts can't be read or changed.
+restore_login_shells() {
+  local accounts account shell native
+  accounts="$(getent passwd)" || return
+  while IFS=: read -r account _ _ _ _ _ shell; do
+    # Other links, like /run/current-system, lead to the store too.
+    [[ $shell == /run/system-manager/* || $(readlink -f "$shell") == /nix/* ]] || continue
+    native="$(PATH=/usr/sbin:/usr/bin:/sbin:/bin type -P "${shell##*/}")" || native=/bin/sh
+    echo "--> Changing the login shell of '$account' to $native..."
+    # Without the redirection, sudo can read the remaining accounts.
+    as_root usermod -s "$native" "$account" < /dev/null || return
+  done <<< "$accounts"
+}
+
+# Turn the distribution's own files that modules/linux/system.nix links into the
+# Nix store into regular files, so the host keeps its name, time zone and locale.
+# Returns:
+#   Non-zero if a file can't be replaced.
+keep_system_settings() {
+  local file target
+  for file in /etc/hostname /etc/timezone /etc/default/locale; do
+    target="$(readlink -f "$file")" || continue
+    [[ $target == /nix/* ]] || continue
+    as_root install -m 0644 "$target" "$file.new" || return
+    as_root mv "$file.new" "$file" || return
+  done
+}
+
+if [[ ! -e /nix/nix-installer ]]; then
+  echo "ERROR: /nix/nix-installer not found." >&2
+  echo "       Nix may not have been installed via the upstream Nix installer." >&2
+  echo "       Refer to https://nix.dev for manual steps." >&2
+  exit 1
+fi
+
 echo "==> Starting uninstallation process..."
 
 # 1. Uninstall Configuration Managers FIRST
@@ -18,22 +57,15 @@ if [[ "$(uname -s)" == "Darwin" ]]; then
     sudo nix run "${NIX_FLAGS[@]}" github:LnL7/nix-darwin#darwin-uninstaller || true
   fi
 else
-  # Linux: Check for system-manager (usually doesn't have a standalone uninstaller,
-  # but we should at least acknowledge it)
-  if [[ -d "/etc/system-manager" ]]; then
-    echo "--> system-manager detected. Note: Manual cleanup of /etc/system-manager may be required."
+  restore_login_shells
+  keep_system_settings
+  if [[ -d /var/lib/system-manager ]]; then
+    echo "--> The SSH key and sudo settings from system-manager stay in /etc."
   fi
 fi
 
 # 2. Full uninstall via the installer (destructive; may remove /nix/store)
-if [[ -e /nix/nix-installer ]]; then
-  echo "==> Uninstalling Nix via the installed nix-installer..."
-  sudo /nix/nix-installer uninstall
-else
-  echo "ERROR: /nix/nix-installer not found." >&2
-  echo "       Nix may not have been installed via the upstream Nix installer." >&2
-  echo "       Refer to https://nix.dev for manual steps." >&2
-  exit 1
-fi
+echo "==> Uninstalling Nix via the installed nix-installer..."
+sudo /nix/nix-installer uninstall
 
 echo -e "\nDone! Open a new shell or restart your computer to fully clear changes."

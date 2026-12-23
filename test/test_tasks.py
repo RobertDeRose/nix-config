@@ -17,7 +17,8 @@ SYSTEM_BASH = "/bin/bash"
 
 # The start of an absolute path that the scripts read or change on a machine.
 SYSTEM_PATH = re.compile(
-    r"(?<![\w./*])/(?=(?:nix|etc/nix|run/current-system|usr/local/bin)\b)"
+    r"(?<![\w./*])/(?=(?:nix|etc/(?:nix|hostname|timezone|default/locale)"
+    r"|run/current-system|usr/local/bin)\b)"
 )
 
 # Stubs that report which account a command was switched to.
@@ -85,16 +86,20 @@ class TaskTestCase(FixtureTestCase):
         code = f"set -euo pipefail; source scripts/lib.sh; {code}"
         return self.invoke(SYSTEM_BASH, "-c", code, "_", *args, check=check, **env)
 
-    def system_file(self, path: str, text: str = "") -> None:
+    def system_file(self, path: str, text: str = "") -> Path:
         """Create a file under the fixture's system root.
 
         Args:
             path: Path relative to /.
             text: File contents.
+
+        Returns:
+            The file in the fixture.
         """
         file = self.root / path
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_text(text)
+        return file
 
     def stub_command(self, path: str, body: str) -> None:
         """Stub a command in a directory that might not exist yet.
@@ -375,6 +380,51 @@ exec "$BASH" mise-tasks/add-host"""
         user_nix = self.home / "systems/x86_64-linux/sample/user.nix"
         self.assertIn('githubUsername = "owner"', user_nix.read_text())
 
+    def test_linux_hostnames_are_unique_across_architectures(self):
+        def add(name: str, arch: str) -> subprocess.CompletedProcess[str]:
+            return self.run_task(
+                "add-host",
+                check=False,
+                usage_hostname=name,
+                usage_os="linux",
+                usage_arch=arch,
+                usage_user="tester",
+                usage_github="tester",
+            )
+
+        self.assertEqual(add("sample", "aarch64").returncode, 0)
+        result = add("sample", "x86_64")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("exists in systems/aarch64-linux/sample.", result.stderr)
+        self.assertFalse((self.home / "systems/x86_64-linux").exists())
+        self.assertEqual(add("other", "x86_64").returncode, 0)
+
+        # A committed host is still left alone.
+        self.invoke("git", "add", "systems")
+        self.commit()
+        result = add("sample", "aarch64")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("leaving it unchanged", result.stdout)
+
+    def test_linux_hostname_on_its_host_branch_is_taken(self):
+        self.commit()
+        env = {
+            "CI": "false",
+            "usage_hostname": "sample",
+            "usage_os": "linux",
+            "usage_user": "tester",
+            "usage_fullname": "Tester",
+            "usage_email": "tester@localhost",
+            "usage_github": "tester",
+        }
+        self.run_task("add-host", usage_arch="aarch64", **env)
+        self.invoke("git", "checkout", "-q", "-")
+        self.assertFalse((self.home / "systems").exists())
+        result = self.run_task("add-host", check=False, usage_arch="x86_64", **env)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("exists in systems/aarch64-linux/sample.", result.stderr)
+        self.assertFalse((self.home / "systems/x86_64-linux").exists())
+
     def test_host_platforms(self):
         for os_name, arch, allowed in [
             ("darwin", "aarch64", True),
@@ -384,17 +434,18 @@ exec "$BASH" mise-tasks/add-host"""
             ("linux", "riscv64", False),
         ]:
             with self.subTest(os=os_name, arch=arch):
+                name = f"sample-{arch.replace('_', '-')}"
                 result = self.run_task(
                     "add-host",
                     check=False,
-                    usage_hostname="sample",
+                    usage_hostname=name,
                     usage_os=os_name,
                     usage_arch=arch,
                     usage_user="tester",
                     usage_github="tester",
                 )
                 folder = "hosts" if os_name == "darwin" else "systems"
-                target = self.home / folder / f"{arch}-{os_name}" / "sample"
+                target = self.home / folder / f"{arch}-{os_name}" / name
                 self.assertEqual(result.returncode == 0, allowed, result.stderr)
                 self.assertEqual(target.exists(), allowed)
 
@@ -407,6 +458,9 @@ class InstallNixTest(TaskTestCase):
         self.stub("whoami", "echo tester")
         self.stub("jq", "exit 99")
         self.stub("sleep", "exit 0")
+        self.stub("uname", "[[ $1 == -m ]] && echo x86_64 || echo Linux")
+        self.stub("sudo", 'exec "$@"')
+        self.stub("systemctl", 'echo "$*" >> "$HOME/restarts"')
         self.stub("nix", "echo nix 1.0")
         self.stub("curl", 'echo \'printf "%s\\n" "$NIX_INSTALLER_EXTRA_CONF" > conf\'')
         self.system_file("nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh")
@@ -424,6 +478,88 @@ class InstallNixTest(TaskTestCase):
         result = self.run_task("install-nix", check=False)
         self.assertEqual(result.returncode, 1)
         self.assertIn("refused", result.stderr)
+
+    def test_existing_installation_must_work(self):
+        self.system_file("nix/receipt.json")
+        self.assertIn("skipping", self.run_task("install-nix").stdout)
+        self.assertFalse((self.home / "restarts").exists())
+        self.stub("nix", '[[ -e "$HOME/restarts" ]]')
+        self.assertIn("skipping", self.run_task("install-nix").stdout)
+
+        profile = self.root / "nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh"
+        for problem, message in [("daemon", "refused"), ("profile", "is missing")]:
+            with self.subTest(problem=problem):
+                if problem == "daemon":
+                    self.stub("nix", "echo refused >&2; exit 1")
+                else:
+                    self.stub("nix", "exit 0")
+                    profile.unlink()
+                result = self.run_task("install-nix", check=False)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(message, result.stderr)
+                self.assertIn("nix-installer uninstall", result.stderr)
+        self.assertFalse((self.home / "conf").exists())
+
+
+class UninstallTest(TaskTestCase):
+    """Remove Nix from a Linux host."""
+
+    def test_accounts_keep_a_login_shell(self):
+        self.stub("uname", "echo Linux")
+        # Read standard input like sudo can, to catch a loop that shares it.
+        self.stub("sudo", '[[ $1 != usermod ]] || cat > /dev/null; exec "$@"')
+        self.stub("usermod", 'echo "$*" >> "$HOME/events"')
+        self.stub_command(
+            "root/nix/nix-installer", 'echo "installer $*" >> "$HOME/events"'
+        )
+        managed = "/run/system-manager/sw/bin"
+        accounts = self.home / "accounts"
+        accounts.write_text(
+            f"root:x:0:0::/root:{managed}/bash\n"
+            "native:x:1:1::/:/bin/bash\n"
+            f"nobody:x:2:2::/:{managed}/nologin\n"
+            f"unknown:x:3:3::/:{managed}/missing-shell\n"
+            f"alias:x:4:4::/:{self.home}/alias/bash\n"
+        )
+        shell = self.system_file("nix/store/x/bin/bash")
+        (self.home / "alias").symlink_to(shell.parent)
+        timezone = self.system_file("etc/timezone", "native\n")
+        hostname = self.root / "etc/hostname"
+        hostname.symlink_to(self.system_file("nix/store/x-etc-hostname", "sample\n"))
+        self.stub("getent", 'cat "$HOME/accounts"')
+        self.run_task("nix:uninstall")
+        events = (self.home / "events").read_text().splitlines()
+        self.assertRegex(events[0], "^-s (/usr)?/bin/bash root$")
+        self.assertIn("-s /bin/sh unknown", events)
+        self.assertRegex(events[-2], "^-s (/usr)?/bin/bash alias$")
+        self.assertEqual(events[-1], "installer uninstall")
+        self.assertFalse(any(event.endswith(" native") for event in events))
+        self.assertRegex(events[1], "^-s (/usr)?/s?bin/nologin nobody$")
+        self.assertFalse(hostname.is_symlink())
+        self.assertEqual(hostname.read_text(), "sample\n")
+        self.assertEqual(timezone.read_text(), "native\n")
+
+    def test_missing_installer_changes_nothing(self):
+        self.stub("uname", "echo Linux")
+        self.stub("sudo", 'touch "$HOME/changed"')
+        self.stub("getent", "echo root:x:0:0::/root:/run/system-manager/sw/bin/bash")
+        result = self.run_task("nix:uninstall", check=False)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("nix-installer not found", result.stderr)
+        self.assertFalse((self.home / "changed").exists())
+
+    def test_nix_stays_if_a_shell_cannot_be_restored(self):
+        self.stub("uname", "echo Linux")
+        self.stub("sudo", 'exec "$@"')
+        self.stub("usermod", "exit 8")
+        self.stub_command("root/nix/nix-installer", 'touch "$HOME/uninstalled"')
+        shell = "/run/system-manager/sw/bin/bash"
+        for getent in (f"echo root:x:0:0::/root:{shell}", "exit 3"):
+            with self.subTest(getent=getent):
+                self.stub("getent", getent)
+                result = self.run_task("nix:uninstall", check=False)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse((self.home / "uninstalled").exists())
 
 
 class LinuxSwitchTest(TaskTestCase):
@@ -637,11 +773,20 @@ exit "${{BUILD:-0}}\"""",
 
     def test_ci_only_evaluates(self):
         self.system_file("nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh")
-        self.stub("nix", 'echo "$1" >> "$HOME/calls"; echo "${TYPE-derivation}"')
-        self.run_task("activate", usage_hostname="sample")
+        # Nix reports the type even if the options used by the build throw.
+        self.stub(
+            "nix",
+            """echo "$1" >> "$HOME/calls"
+if [[ $* != *.drvPath ]]; then echo derivation; exit; fi
+if [[ -n ${BROKEN:-} ]]; then echo "error: bad option" >&2; exit 1; fi
+echo /store/system.drv""",
+        )
+        result = self.run_task("activate", usage_hostname="sample")
         self.assertEqual(self._calls(), ["eval"])
-        result = self.run_task("activate", check=False, TYPE="other")
+        self.assertNotIn("system.drv", result.stdout)
+        result = self.run_task("activate", check=False, BROKEN="1")
         self.assertEqual(result.returncode, 1)
+        self.assertIn("bad option", result.stderr)
 
 
 class DeployTest(TaskTestCase):
@@ -665,7 +810,8 @@ esac""",
             "ssh",
             """case "$1 $2" in
   "-o "*) exit 0 ;;
-  "-G "*) echo user admin ;;
+  "-G "*) echo "user ${SSH_USER:-admin}" ;;
+  "-n "*) [[ $* == "-n example sudo -n true" ]]; exit "${SUDO:-1}" ;;
   "-t "*) printf '%s' "$3" > "$HOME/setup"; exit "${SETUP:-0}" ;;
   *" bash -s "*) printf '%s' "$2" > "$HOME/activation"; cat > "$HOME/stdin" ;;
   *) exit 1 ;;
@@ -699,7 +845,16 @@ esac""",
         self.env["PATH"] = f"{self.home}:{self.root}/usr/local/bin:/usr/bin:/bin"
 
         self.stub("id", "if [[ $1 == -un ]]; then echo admin; else echo 1000; fi")
-        self.stub("sudo", 'if [[ $1 != -v ]]; then exec "$@"; fi')
+        # Commands work after sudo -v, or without it if NOPASSWD is set. Like
+        # sudo, -v always asks for the password that another rule needs.
+        self.stub(
+            "sudo",
+            """case $1 in
+  -v) echo >> "$HOME/passwords"; exit ;;
+  -n) [[ -n ${NOPASSWD:-} ]] || exit 1; shift ;;
+esac
+exec "$@\"""",
+        )
         self.stub("uname", "echo Linux")
         self.stub("systemctl", 'echo "$*" >> "$HOME/restarts"')
         self.stub("sleep", "exit 0")
@@ -771,13 +926,46 @@ mv "$HOME/profile" "{self.bin.parent}"
         self.assertEqual((self.home / "installs").read_text(), "install\n")
         self.assertTrue((self.root / "usr/local/bin/nix").exists())
 
+    def test_setup_reports_an_interrupted_installation(self):
+        self._start_target()
+        self.system_file("nix/receipt.json")
+        result = self._login("setup", check=False)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("nix-installer uninstall", result.stderr)
+        self.assertNotIn("SSH PATH", result.stderr)
+        self.assertFalse((self.home / "installs").exists())
+
+    def test_setup_asks_for_a_password_only_if_needed(self):
+        self._start_target()
+        self._login("setup", NOPASSWD="1")
+        self.assertFalse((self.home / "passwords").exists())
+        self._login("setup")
+        self.assertEqual((self.home / "passwords").read_text(), "\n")
+
+    def test_system_manager_asks_for_a_password_only_if_needed(self):
+        for user, status, flags in [
+            ("admin", "0", " --sudo"),
+            ("admin", "1", " --ask-sudo-password"),
+            ("root", "1", ""),
+        ]:
+            with self.subTest(user=user, status=status):
+                self._deploy(SSH_USER=user, SUDO=status)
+                self.assertEqual(
+                    (self.home / "system").read_text().strip(),
+                    "--target-host example switch"
+                    f' --flake .#systemConfigs."sample"{flags}',
+                )
+
     def test_setup_fails_without_a_working_daemon(self):
         self._start_target()
         result = self._login("setup", check=False, PING="1")
         self.assertEqual(result.returncode, 1)
         self.assertIn("did not answer", result.stderr)
-        self.stub("systemctl", "exit 5")
-        self.assertEqual(self._login("setup", check=False).returncode, 5)
+        self.stub("systemctl", "echo no such unit >&2; exit 5")
+        result = self._login("setup", check=False)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("no such unit", result.stderr)
+        self.assertIn("nix-installer uninstall", result.stderr)
 
     def test_missing_nix_store_stops_before_linking(self):
         self._start_target()

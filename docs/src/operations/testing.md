@@ -52,6 +52,3 @@ It needs the `~/.ssh/id_ed25519` key pair, of which only the public key is
 copied into the guest, and an ARM Linux builder such as the
 [Linux Builder](./linux-builder.md). It replaces the entry for the guest's
 address in `~/.ssh/known_hosts`.
-
-Run it from a terminal. system-manager asks for a sudo password, which the
-guest ignores, so press Enter.

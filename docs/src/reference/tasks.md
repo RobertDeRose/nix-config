@@ -40,7 +40,7 @@ the arguments.
 | `nix:gcroot` | List auto GC roots |
 | `nix:fmt` | Format all `.nix` files with the configured formatter |
 | `nix:trust` | Repair a Nix that `install-nix` did not set up: trust the current user in `/etc/nix/nix.conf` and restart the daemon. Refuses if the system configuration manages that file |
-| `nix:uninstall` | Fully uninstall Nix from the system |
+| `nix:uninstall` | Fully uninstall Nix from the system. On Linux, accounts get the distribution's login shells back. The host name, time zone, locale, SSH key and sudo settings stay as they are |
 
 ## Tests
 
@@ -56,6 +56,8 @@ The `test:*` guest tests need an Apple Silicon Mac. See
 | `test:bootstrap:macos [hostname]` | [Bootstrap a disposable macOS guest](../operations/tart-testing.md) |
 
 ## Documentation
+
+The docs tasks need macOS or x86-64 Linux.
 
 | Task | Description |
 |------|-------------|

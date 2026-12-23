@@ -102,7 +102,11 @@ nix build "${NIX_FLAGS[@]}" ".#system-manager" --out-link "$repo/result"
 system_manager+=(--flake ".#systemConfigs.\"$config_name\"")
 ssh_user="$(ssh -G "$target_host" | sed -n 's/^user //p' | head -n 1)"
 if [[ $ssh_user != root ]]; then
-  system_manager+=(--ask-sudo-password)
+  if ssh -n "$target_host" sudo -n true 2> /dev/null; then
+    system_manager+=(--sudo)
+  else
+    system_manager+=(--ask-sudo-password)
+  fi
 fi
 
 echo "==> Deploying system config '$config_name' to $target_host..."

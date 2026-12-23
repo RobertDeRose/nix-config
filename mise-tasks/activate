@@ -25,10 +25,8 @@ if [[ ${CI:-false} == true ]]; then
     targets+=("homeConfigurations.$host.activationPackage")
   fi
   for target in "${targets[@]}"; do
-    if [[ $(nix eval "${NIX_FLAGS[@]}" --raw "$repo#$target.type") != derivation ]]; then
-      echo "ERROR: $target does not evaluate to a derivation." >&2
-      exit 1
-    fi
+    # Unlike the type, the path needs every option that the build uses.
+    nix eval "${NIX_FLAGS[@]}" --raw "$repo#$target.drvPath" > /dev/null
   done
   echo "CI detected: Evaluation successful. Skipping build and activation steps."
   exit 0

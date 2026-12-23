@@ -11,7 +11,8 @@ if [[ $(id -u) != 0 ]]; then
     echo "ERROR: Remote Nix setup requires root or sudo." >&2
     exit 1
   fi
-  sudo -v
+  # With any rule that needs a password, sudo -v asks even if commands don't.
+  sudo -n true 2> /dev/null || sudo -v
 fi
 
 if ! command -v nix > /dev/null || ! command -v nix-store > /dev/null; then
@@ -19,6 +20,11 @@ if ! command -v nix > /dev/null || ! command -v nix-store > /dev/null; then
   bin=/nix/var/nix/profiles/default/bin
   # An interrupted setup can leave a complete Nix that is not on the PATH yet.
   if ! command -v nix > /dev/null && [[ ! -x $bin/nix || ! -x $bin/nix-store ]]; then
+    # With a receipt, the installer does nothing and still succeeds.
+    if [[ -e /nix/receipt.json ]]; then
+      report_broken_nix
+      exit 1
+    fi
     export NIX_INSTALLER_NO_CONFIRM=true
     export NIX_INSTALLER_ENABLE_FLAKES=true
     curl -sSfL https://artifacts.nixos.org/nix-installer | sh -s -- install
@@ -45,4 +51,7 @@ trust_nix_user "$user"
 while IFS= read -r line; do
   grep -qxF -- "$line" /etc/nix/nix.conf || append_nix_conf "$line"
 done <<< "$cache_conf"
-restart_nix_daemon
+if ! restart_nix_daemon; then
+  report_broken_nix
+  exit 1
+fi

@@ -30,8 +30,7 @@ Without a config name, the task uses the host's own short hostname. Add
    the host.
 2. Sets up Nix on the host, as described below.
 3. Builds the system configuration here, copies it over and switches
-   system-manager. If the SSH user isn't root, system-manager asks for the
-   sudo password.
+   system-manager. It asks for a sudo password only if the SSH user needs one.
 4. Builds Home Manager here, copies it over, checks the managed account and
    its home directory, and activates it as that account.
 

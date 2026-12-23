@@ -9,7 +9,13 @@ source scripts/lib.sh
 # Direct nix:init calls reach this dependency before add-host.
 bash ./bootstrap.sh --print-platform > /dev/null
 
+# The installer writes its receipt even when it fails or is interrupted.
 if [[ -e /nix/receipt.json ]]; then
+  # A daemon that merely stopped only needs a restart.
+  if ! load_nix_profile || ! { wait_for_nix_daemon || restart_nix_daemon; }; then
+    report_broken_nix
+    exit 1
+  fi
   echo "Nix is already installed, skipping."
   exit 0
 fi

@@ -42,6 +42,27 @@ if git cat-file -e "HEAD:${HOST_DIR}/user.nix" 2> /dev/null; then
   exit 0
 fi
 
+# Check that no other architecture has a Linux host of this name. The flake names
+# outputs by hostname only, so it rejects duplicates.
+# Globals:
+#   OS, HOSTNAME, HOST_DIR: Host to add.
+# Outputs:
+#   The problem to stderr.
+# Returns:
+#   Non-zero if the name is taken.
+check_unique_host() {
+  local other
+  [[ $OS == linux ]] || return 0
+  for other in systems/*-linux/"$HOSTNAME"; do
+    if [[ -d $other && $other != "$HOST_DIR" ]]; then
+      echo "ERROR: Linux host '${HOSTNAME}' already exists in ${other}." >&2
+      echo "       Choose another hostname, or remove that directory first." >&2
+      return 1
+    fi
+  done
+}
+check_unique_host
+
 # Generate and validate user metadata before writing scaffold files.
 FULLNAME="${usage_fullname:-$(git config user.name 2> /dev/null || echo "")}"
 EMAIL="${usage_email:-$(git config user.email 2> /dev/null || echo "")}"
@@ -135,6 +156,8 @@ if [[ ${CI:-false} != "true" ]]; then
 
     if git rev-parse --verify "$HOST_BRANCH" &> /dev/null; then
       git checkout "$HOST_BRANCH"
+      # An earlier run can have committed the host here only.
+      check_unique_host
     else
       git checkout -b "$HOST_BRANCH"
     fi
