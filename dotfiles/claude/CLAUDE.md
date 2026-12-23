@@ -20,8 +20,8 @@
 
 ## Durable files
 
-- `/private/tmp` (including the session scratchpad) is wiped on reboot: use it only for throwaway build trees and
-  intermediate output.
+- Use temporary directories only for throwaway build trees and intermediate output. Their contents can disappear on
+  reboot.
 - Anything worth keeping (notes for other sessions or people, review reports, test/qualification evidence, board
   scripts) goes in a durable work folder outside git, e.g. `~/workspace/checkpoint/<project>-work/`. Brief subagents
   to write those artifacts there too.

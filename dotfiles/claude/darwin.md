@@ -1,4 +1,8 @@
 
+## macOS temporary files
+
+- `/private/tmp` (including the session scratchpad) is wiped on reboot.
+
 ## macOS containers
 
 - Docker Desktop is intentionally not installed. For any container work, use Apple's `container` CLI
