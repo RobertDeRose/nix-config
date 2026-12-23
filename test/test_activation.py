@@ -5,6 +5,8 @@ import json
 import subprocess
 import sys
 import tomllib
+import unittest
+from pathlib import Path
 
 from support import ROOT, FixtureTestCase
 
@@ -170,3 +172,29 @@ class SshIncludeTest(FixtureTestCase):
         self.assertIn("externally managed", result.stderr)
         self.assertEqual(self.target.read_text(), "Host example\n")
         self.assertEqual(self.target.stat().st_mode & 0o777, 0o400)
+
+
+class SshDirectoryTest(unittest.TestCase):
+    """Run Home Manager's own link step on an empty and an older home."""
+
+    def test_directory_mode_survives_replacing_the_old_link(self):
+        result = subprocess.run(
+            [
+                "nix",
+                "--extra-experimental-features",
+                "nix-command flakes",
+                "build",
+                "--impure",
+                "--no-link",
+                "--print-build-logs",
+                "--print-out-paths",
+                "--file",
+                ROOT / "test/ssh-directory.nix",
+            ],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        modes = Path(result.stdout.strip()).read_text()
+        self.assertEqual(modes, "fresh 700\nupgraded 750\n")

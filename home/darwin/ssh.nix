@@ -33,9 +33,11 @@ in
   # a regular, writable file that Includes it first, so tools that add hosts to
   # it keep working.
   home.file.".ssh/config".target = managedConfig;
-  # linkGeneration would create ~/.ssh with the umask's permissions.
+  # linkGeneration would create ~/.ssh with the umask's permissions. It also
+  # removes and recreates the directory if an old config link was all it held, so
+  # create config.d first.
   home.activation.sshDirectory = lib.hm.dag.entryBetween [ "linkGeneration" ] [ "writeBoundary" ] ''
-    [[ -d $HOME/.ssh ]] || run mkdir -m 700 "$HOME/.ssh"
+    run mkdir -p -m 700 "$HOME/.ssh" "$HOME/.ssh/config.d"
   '';
   # Activation runs without the system directories on PATH.
   home.extraActivationPath = [ pkgs.gawk ];
