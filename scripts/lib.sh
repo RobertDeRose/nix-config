@@ -115,21 +115,24 @@ report_broken_nix() {
   echo '       If its installation was interrupted, run "sudo /nix/nix-installer uninstall" there and try again.' >&2
 }
 
-# Give the Nix daemon up to 30 seconds to answer. A stopped daemon leaves its
+# Give the Nix daemon about 30 seconds to answer. A stopped daemon leaves its
 # socket behind, so the socket's existence proves nothing. Needs nix on PATH.
 # Outputs:
 #   An error to stderr on timeout.
 # Returns:
 #   Non-zero on timeout.
 wait_for_nix_daemon() {
-  local _ error
-  for _ in {1..30}; do
-    # A target's own Nix can be too old for the newer name, "store info".
-    error="$(nix "${NIX_FLAGS[@]}" store ping --store daemon 2>&1)" && return
+  local error deadline=$((SECONDS + 30))
+  # A stuck daemon accepts the connection but never replies, so an alarm ends the
+  # ping. macOS has no timeout command. A target's own Nix can be too old for the
+  # newer name, "store info".
+  until error="$(perl -e 'alarm 5; exec @ARGV or die "$!\n"' nix "${NIX_FLAGS[@]}" store ping --store daemon 2>&1)"; do
+    if ((SECONDS >= deadline)); then
+      echo "ERROR: The Nix daemon did not answer within 30 seconds: ${error:-no reply}" >&2
+      return 1
+    fi
     sleep 1
   done
-  echo "ERROR: The Nix daemon did not answer within 30 seconds: $error" >&2
-  return 1
 }
 
 # Restart the Nix daemon to apply changes to its configuration.

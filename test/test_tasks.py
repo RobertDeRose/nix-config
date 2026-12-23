@@ -101,6 +101,18 @@ class TaskTestCase(FixtureTestCase):
         file.write_text(text)
         return file
 
+    def skip_waits(self, seconds: int = 30) -> None:
+        """Make sleep move Bash's clock forward at once and log to "waits".
+
+        Args:
+            seconds: Time that each sleep appears to take.
+        """
+        clock = self.home / "clock"
+        clock.write_text(
+            f'sleep() {{ echo >> "$HOME/waits"; SECONDS=$((SECONDS + {seconds})); }}\n'
+        )
+        self.env["BASH_ENV"] = str(clock)
+
     def stub_command(self, path: str, body: str) -> None:
         """Stub a command in a directory that might not exist yet.
 
@@ -202,9 +214,17 @@ class LibraryTest(TaskTestCase):
                     self.run_library('trust_nix_user "$1"', "tester")
                     self.assertEqual(conf.read_text(), after or before)
 
+    def test_missing_nix_is_not_a_working_daemon(self):
+        self.skip_waits()
+        # Hide any Nix this machine has.
+        self.env["PATH"] = "/usr/bin:/bin"
+        result = self.run_library("wait_for_nix_daemon", check=False)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("No such file", result.stderr)
+
     def test_restart_waits_until_the_daemon_answers(self):
+        self.skip_waits(seconds=10)
         self.stub("id", "echo 0")
-        self.stub("sleep", 'echo >> "$HOME/waits"')
         self.stub("systemctl", 'exit "$RESTART"')
         self.stub("launchctl", 'exit "$RESTART"')
         self.stub(
@@ -216,8 +236,8 @@ if (($(wc -l < "$HOME/waits") < READY)); then echo refused >&2; exit 1; fi""",
             self.stub("uname", f"echo {os_name}")
             for restart, ready, status, waits in [
                 (0, 0, 0, 0),
-                (0, 3, 0, 3),
-                (0, 99, 1, 30),
+                (0, 2, 0, 2),
+                (0, 99, 1, 3),
                 (5, 0, 5, 0),
             ]:
                 with self.subTest(os=os_name, restart=restart, ready=ready):
@@ -529,7 +549,7 @@ class InstallNixTest(TaskTestCase):
         super().setUp()
         self.stub("whoami", "echo tester")
         self.stub("jq", "exit 99")
-        self.stub("sleep", "exit 0")
+        self.skip_waits()
         self.stub("uname", "[[ $1 == -m ]] && echo x86_64 || echo Linux")
         self.stub("sudo", 'exec "$@"')
         self.stub("systemctl", 'echo "$*" >> "$HOME/restarts"')
@@ -550,6 +570,19 @@ class InstallNixTest(TaskTestCase):
         result = self.run_task("install-nix", check=False)
         self.assertEqual(result.returncode, 1)
         self.assertIn("refused", result.stderr)
+
+    def test_stuck_daemon_is_restarted(self):
+        self.system_file("nix/receipt.json")
+        # The first ping never gets a reply. Only one, because it takes real time.
+        self.stub(
+            "nix",
+            """[[ ! -e "$HOME/restarts" ]] || exit 0
+[[ ! -e "$HOME/stuck" ]] || exit 1
+touch "$HOME/stuck"
+exec sleep 300""",
+        )
+        self.assertIn("skipping", self.run_task("install-nix").stdout)
+        self.assertTrue((self.home / "stuck").exists())
 
     def test_existing_installation_must_work(self):
         self.system_file("nix/receipt.json")
@@ -929,7 +962,7 @@ exec "$@\"""",
         )
         self.stub("uname", "echo Linux")
         self.stub("systemctl", 'echo "$*" >> "$HOME/restarts"')
-        self.stub("sleep", "exit 0")
+        self.skip_waits()
         self.stub_command(
             "profile/bin/nix", '[[ $1 == --version ]] || exit "${PING:-0}"'
         )

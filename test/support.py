@@ -68,6 +68,8 @@ class FixtureTestCase(unittest.TestCase):
             cwd=self.home,
             env=self.env | env,
             check=check,
+            # Bash can take a socket here for a remote login and ignore BASH_ENV.
+            stdin=subprocess.DEVNULL,
             text=True,
             capture_output=True,
             timeout=TIMEOUT,
