@@ -29,3 +29,20 @@ wait_until() {
     sleep 1
   done
 }
+
+# Clean up from an EXIT trap and fail a run that stopped before its end.
+# When `set -u` stops a script, Bash 3.2 enters the trap with status 0.
+# Globals:
+#   completed: Set to false before the trap and to true as the last step.
+# Arguments:
+#   Cleanup command.
+# Returns:
+#   Exits with the run's status, or 1 if a run without an error is incomplete or
+#   its cleanup fails.
+finish_run() {
+  local status=$?
+  # shellcheck disable=SC2154 # The harness sets completed.
+  "$completed" || ((status)) || status=1
+  "$@" || ((status)) || status=1
+  exit "$status"
+}

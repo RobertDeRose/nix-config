@@ -44,19 +44,20 @@ stop_vm() {
 # Outputs:
 #   An error to stderr if the clone is left behind.
 # Returns:
-#   Exits with the script's status, or 1 if the clone cannot be deleted.
+#   1 if the clone or the keys cannot be deleted.
 cleanup() {
-  local status=$?
+  local status=0
   trap '' INT TERM HUP
   stop_vm
   if $cloned && ! tart delete "$vm"; then
     echo "Failed to delete Tart VM $vm" >&2
     status=1
   fi
-  rm -rf "$work"
-  exit "$status"
+  rm -rf "$work" || status=1
+  return "$status"
 }
-trap cleanup EXIT
+completed=false
+trap 'finish_run cleanup' EXIT
 trap 'exit 130' INT TERM HUP
 
 # Boot the clone without a window.
@@ -137,3 +138,4 @@ echo "==> Testing $REPO at $BRANCH as $host"
   cat test/macos-guest.sh
 } | "${remote[@]}" /usr/bin/caffeinate -i /bin/bash -s
 echo "macOS bootstrap passed."
+completed=true

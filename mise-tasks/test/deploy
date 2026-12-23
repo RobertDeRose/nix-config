@@ -15,7 +15,8 @@ STAGE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/nix-config-deploy.XXXXXX")"
 cleanup() {
   rm -rf "$STAGE_DIR"
 }
-trap cleanup EXIT
+completed=false
+trap 'finish_run cleanup' EXIT
 
 if [ ! -f "$SSH_KEY" ] || [ ! -f "$PUBKEY_FILE" ]; then
   echo "ERROR: SSH keypair not found at $SSH_KEY / $PUBKEY_FILE" >&2
@@ -72,3 +73,4 @@ deploy_test() {
   echo "Deploy test completed against $TARGET@$IP using container '$NAME'."
 }
 with_test_container deploy_test
+completed=true

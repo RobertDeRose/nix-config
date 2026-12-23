@@ -8,6 +8,23 @@ HARNESS = ROOT / "test"
 RUNNING_VM = 'echo $$ > "$HOME/pid"; exec sleep 25'
 
 
+class HarnessTestCase(FixtureTestCase):
+    """Run harnesses with /bin/bash, which is Bash 3.2 on macOS."""
+
+    def unset_variable_in(self, command: str) -> str:
+        """Make a command use an unset variable in the shell that calls it.
+
+        Args:
+            command: Command to replace with a shell function.
+
+        Returns:
+            File to pass as BASH_ENV.
+        """
+        path = self.home / "unset-variable"
+        path.write_text(command + """() { echo "$NOPE"; }\n""")
+        return str(path)
+
+
 class LibTest(FixtureTestCase):
     """Poll guests until they are ready."""
 
@@ -62,7 +79,7 @@ class LibTest(FixtureTestCase):
                 self.assertEqual((result.returncode, result.stdout), (status, name))
 
 
-class TartTest(FixtureTestCase):
+class TartTest(HarnessTestCase):
     """Bootstrap a disposable macOS guest."""
 
     def _stub_host(self, run: str) -> None:
@@ -128,7 +145,7 @@ fi""",
                 events = self.home / "events"
                 events.write_text("")
                 result = self.invoke(
-                    "bash",
+                    "/bin/bash",
                     "test/bootstrap-macos.sh",
                     "sample",
                     RESULT=str(status),
@@ -139,6 +156,19 @@ fi""",
                 self.assertEqual(calls.count("run"), 2)
                 self.assertEqual(calls.count("stop"), 2)
                 self.assertEqual(calls[-1], "delete")
+
+    def test_unset_variable_fails(self):
+        self._stub_host(RUNNING_VM)
+        result = self.invoke(
+            "/bin/bash",
+            "test/bootstrap-macos.sh",
+            "sample",
+            BASH_ENV=self.unset_variable_in("ssh-keygen"),
+            check=False,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("NOPE: unbound variable", result.stderr)
+        self.assertEqual((self.home / "events").read_text().splitlines()[-1], "delete")
 
     def test_guest_receives_source_and_host(self):
         self._stub_host(RUNNING_VM)
@@ -162,10 +192,11 @@ fi""",
         self.assertEqual(calls[-1], "delete")
 
 
-class ContainerTest(FixtureTestCase):
+class ContainerTest(HarnessTestCase):
     """Run a scenario against a disposable Linux guest."""
 
-    def test_cleanup_and_status(self):
+    def _stub_guest(self) -> None:
+        """Set up a guest that runs until it is stopped or deleted."""
         self.stub("uuidgen", "echo EXAMPLE-ID")
         self.stub(
             "container",
@@ -182,12 +213,15 @@ case "$1" in
   stop|delete) [[ "$CLEANUP" == ok ]] && touch "$HOME/stopped" ;;
 esac""",
         )
-        for status, cleanup in ((0, "ok"), (7, "ok"), (7, "fail")):
+
+    def test_cleanup_and_status(self):
+        self._stub_guest()
+        for status, cleanup in ((0, "ok"), (7, "ok"), (7, "fail"), (0, "fail")):
             with self.subTest(status=status, cleanup=cleanup):
                 for name in ("ready", "stopped", "calls"):
                     (self.home / name).unlink(missing_ok=True)
                 result = self.invoke(
-                    "bash",
+                    "/bin/bash",
                     "-ec",
                     'source "$1"; scenario() { return "$RESULT"; }; with_test_container scenario',
                     "_",
@@ -196,7 +230,9 @@ esac""",
                     CLEANUP=cleanup,
                     check=False,
                 )
-                self.assertEqual(result.returncode, status, result.stderr)
+                # A guest left behind fails a run that passed.
+                expected = 1 if (status, cleanup) == (0, "fail") else status
+                self.assertEqual(result.returncode, expected, result.stderr)
                 calls = (self.home / "calls").read_text()
                 self.assertIn("run --rm --name nix-test-example-id", calls)
                 self.assertIn("stop nix-test-example-id", calls)
@@ -204,3 +240,70 @@ esac""",
                 if cleanup == "fail":
                     self.assertIn("delete --force nix-test-example-id", calls)
                     self.assertIn("nix-test-example-id", result.stderr)
+
+    def test_scenario_must_finish(self):
+        self._stub_guest()
+        run = "with_test_container scenario"
+        for scenario, call, statuses, message in (
+            # Newer Bash versions exit 127 for an unset variable.
+            ('echo "$NOPE"', run, (1, 127), "NOPE: unbound variable"),
+            # A caller that handles the failure disables errexit.
+            ("return 7", f"{run} || exit", (7,), ""),
+        ):
+            with self.subTest(scenario=scenario):
+                for name in ("ready", "stopped", "calls"):
+                    (self.home / name).unlink(missing_ok=True)
+                result = self.invoke(
+                    "/bin/bash",
+                    "-ec",
+                    f'source "$1"; scenario() {{ {scenario}; }}; {call}',
+                    "_",
+                    HARNESS / "with-container.sh",
+                    CLEANUP="ok",
+                    check=False,
+                )
+                self.assertIn(result.returncode, statuses)
+                self.assertIn(message, result.stderr)
+                calls = (self.home / "calls").read_text()
+                self.assertIn("stop nix-test-example-id", calls)
+
+    def test_deploy_status(self):
+        self._stub_guest()
+        (self.home / "test").symlink_to(HARNESS)
+        (self.home / ".ssh").mkdir()
+        for key in ("id_ed25519", "id_ed25519.pub"):
+            (self.home / ".ssh" / key).touch()
+        stages = self.home / "stages"
+        stages.mkdir()
+        self.stub(
+            "rsync",
+            'mkdir -p "${!#}/templates/linux"; touch "${!#}"/templates/linux/{system,home}.nix',
+        )
+        self.stub("jq", "echo 192.0.2.1")
+        for command in ("ssh", "ssh-keygen", "ssh-keyscan"):
+            self.stub(command, "")
+        self.stub("mise", '[[ $1 != run ]] || exit "$RESULT"')
+        for status, env in (
+            (0, {}),
+            (7, {}),
+            (1, {"BASH_ENV": self.unset_variable_in("rsync")}),
+        ):
+            with self.subTest(status=status):
+                for name in ("ready", "stopped", "calls"):
+                    (self.home / name).unlink(missing_ok=True)
+                result = self.invoke(
+                    "/bin/bash",
+                    ROOT / "mise-tasks/test/deploy",
+                    TMPDIR=str(stages),
+                    RESULT=str(status),
+                    CLEANUP="ok",
+                    check=False,
+                    **env,
+                )
+                # Newer Bash versions exit 127 for an unset variable.
+                if env:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("NOPE: unbound variable", result.stderr)
+                else:
+                    self.assertEqual(result.returncode, status, result.stderr)
+                self.assertEqual(list(stages.iterdir()), [])

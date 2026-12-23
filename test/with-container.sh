@@ -43,6 +43,8 @@ with_test_container() (
     #   client: PID of the foreground container client.
     # Outputs:
     #   A warning to stderr if the guest might still be running.
+    # Returns:
+    #   Non-zero with that warning.
     # shellcheck disable=SC2329 # Invoked by the worker's EXIT trap.
     stop_guest() {
       container stop "$name" > /dev/null 2>&1 && return 0
@@ -52,12 +54,18 @@ with_test_container() (
       if [[ $(ps -ww -p "$client" -o command=) == *" run --rm --name $name "* ]]; then
         kill -KILL "$client" 2> /dev/null || true
       fi
+      return 1
     }
-    trap stop_guest EXIT
+    completed=false
+    trap 'finish_run stop_guest' EXIT
     if ! wait_until 60 container exec "$name" true; then
       echo "Timed out waiting for $name" >&2
       exit 1
     fi
     "$scenario" "$name"
+    # A failed scenario still gets here if the caller disabled errexit.
+    status=$?
+    completed=true
+    exit "$status"
   )
 )
