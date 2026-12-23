@@ -152,6 +152,9 @@ in
         exit 1
       fi
 
+      # sshd -t needs this directory, but with socket activation ssh.service only
+      # creates it on the first connection.
+      install -d -m 0755 /run/sshd
       if command -v sshd >/dev/null 2>&1; then
         sshd -t
       elif [ -x /usr/sbin/sshd ]; then

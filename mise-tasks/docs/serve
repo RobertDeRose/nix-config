@@ -9,7 +9,7 @@ PORT="${usage_port:-3000}"
 cd docs
 
 if ! command -v mdbook &> /dev/null; then
-  echo "Error: mdbook not found. Install it with 'mise install'." >&2
+  echo "Error: mdbook not found. Install it with 'mise install' (macOS or x86-64 Linux only)." >&2
   exit 1
 fi
 echo "Serving documentation at http://localhost:${PORT}"
