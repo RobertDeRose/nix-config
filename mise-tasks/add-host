@@ -34,13 +34,20 @@ fi
 
 HOST_BRANCH="host/${HOSTNAME}"
 
-# An existing, committed host is left untouched: no branch switch, no prompts,
-# and no rewrite of its user.nix or other files. A user.nix that is only staged
-# (e.g. a failed scaffold commit) falls through so the commit is retried.
-if git cat-file -e "HEAD:${HOST_DIR}/user.nix" 2> /dev/null; then
-  echo "==> Host '${HOSTNAME}' already exists in ${HOST_DIR}; leaving it unchanged."
-  exit 0
-fi
+# Stop here if the current commit has the host, without prompts or changes to its
+# files. A user.nix that is only staged (e.g. a failed scaffold commit) does not
+# count, so the commit is retried.
+# Globals:
+#   HOSTNAME, HOST_DIR: Host to add.
+# Returns:
+#   Exits with zero if the host exists.
+keep_committed_host() {
+  if git cat-file -e "HEAD:${HOST_DIR}/user.nix" 2> /dev/null; then
+    echo "==> Host '${HOSTNAME}' already exists in ${HOST_DIR}; leaving it unchanged."
+    exit 0
+  fi
+}
+keep_committed_host
 
 # Check that no other architecture has a Linux host of this name. The flake names
 # outputs by hostname only, so it rejects duplicates.
@@ -62,6 +69,30 @@ check_unique_host() {
   done
 }
 check_unique_host
+
+NEW_BRANCH=false
+if [[ ${CI:-false} != "true" && "$(git rev-parse --abbrev-ref HEAD)" != "$HOST_BRANCH" ]]; then
+  if ! git diff --quiet || ! git diff --cached --quiet; then
+    echo "ERROR: working tree must be clean before switching to ${HOST_BRANCH}." >&2
+    echo "Commit or stash your current changes, then rerun add-host." >&2
+    exit 1
+  fi
+
+  if ! git show-ref --verify --quiet "refs/heads/$HOST_BRANCH"; then
+    NEW_BRANCH=true
+  elif git merge-base --is-ancestor HEAD "$HOST_BRANCH"; then
+    # An earlier run can have committed the host here only.
+    git checkout "$HOST_BRANCH"
+    check_unique_host
+    keep_committed_host
+  else
+    # Switching would silently replace the configuration that is about to be applied.
+    echo "ERROR: Branch '${HOST_BRANCH}' exists but does not contain the current commit." >&2
+    echo "       To keep it, run: git checkout ${HOST_BRANCH} && git merge $(git rev-parse --short HEAD) && git checkout -" >&2
+    echo "       To start over, delete it with: git branch -D ${HOST_BRANCH}" >&2
+    exit 1
+  fi
+fi
 
 # Generate and validate user metadata before writing scaffold files.
 FULLNAME="${usage_fullname:-$(git config user.name 2> /dev/null || echo "")}"
@@ -145,23 +176,8 @@ if [[ $NEEDS_USER_NIX == true ]]; then
   fi
 fi
 
-if [[ ${CI:-false} != "true" ]]; then
-  CURRENT_BRANCH="$(git rev-parse --abbrev-ref HEAD)"
-  if [[ $CURRENT_BRANCH != "$HOST_BRANCH" ]]; then
-    if ! git diff --quiet || ! git diff --cached --quiet; then
-      echo "ERROR: working tree must be clean before switching to ${HOST_BRANCH}." >&2
-      echo "Commit or stash your current changes, then rerun add-host." >&2
-      exit 1
-    fi
-
-    if git rev-parse --verify "$HOST_BRANCH" &> /dev/null; then
-      git checkout "$HOST_BRANCH"
-      # An earlier run can have committed the host here only.
-      check_unique_host
-    else
-      git checkout -b "$HOST_BRANCH"
-    fi
-  fi
+if [[ $NEW_BRANCH == true ]]; then
+  git checkout -b "$HOST_BRANCH"
 fi
 
 # Copy only template files the host dir lacks; never overwrite existing files.

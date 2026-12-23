@@ -38,6 +38,10 @@ it collects the other identity details from Git settings or prompts, switches
 to `host/<hostname>`, copies the template, writes `user.nix` and commits the
 new files. In CI it stages the files without switching branches or committing.
 
+If `host/<hostname>` already exists, for example from an earlier attempt, it
+must contain the current commit. Otherwise the task stops before it changes
+anything and shows how to update or delete that branch.
+
 ## Manual Way
 
 ### macOS Host

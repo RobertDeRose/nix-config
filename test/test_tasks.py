@@ -425,6 +425,78 @@ exec "$BASH" mise-tasks/add-host"""
         self.assertIn("exists in systems/aarch64-linux/sample.", result.stderr)
         self.assertFalse((self.home / "systems/x86_64-linux").exists())
 
+        # A name that the current commit takes is refused before any advice to
+        # merge it into the host branch.
+        self.invoke("git", "branch", "-m", "taken")
+        self.commit()
+        self.invoke("git", "branch", "host/sample", "HEAD~2")
+        result = self.run_task("add-host", check=False, usage_arch="x86_64", **env)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("exists in systems/aarch64-linux/sample.", result.stderr)
+        self.assertNotIn("merge", result.stderr)
+
+    def test_existing_host_branch_must_contain_the_current_commit(self):
+        def git(*args: str) -> str:
+            return self.invoke("git", *args).stdout.strip()
+
+        def add(user: str) -> subprocess.CompletedProcess[str]:
+            return self.run_task(
+                "add-host",
+                check=False,
+                CI="false",
+                usage_hostname="sample",
+                usage_os="darwin",
+                usage_arch="aarch64",
+                usage_user=user,
+                usage_fullname="Tester",
+                usage_email="tester@localhost",
+                usage_github="tester",
+            )
+
+        git("checkout", "-q", "-b", "main")
+        self.commit()
+        self.assertEqual(add("first").returncode, 0)
+        host_commit = git("rev-parse", "HEAD")
+
+        # The host is only committed on its own branch, which is up to date.
+        git("checkout", "-q", "main")
+        result = add("second")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("leaving it unchanged", result.stdout)
+        self.assertEqual(git("rev-parse", "HEAD"), host_commit)
+
+        git("checkout", "-q", "main")
+        self.commit()
+        result = add("second")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("does not contain the current commit", result.stderr)
+        self.assertEqual(git("branch", "--show-current"), "main")
+        self.assertEqual(git("rev-parse", "host/sample"), host_commit)
+
+        # Both suggested ways out work.
+        git("checkout", "-q", "-b", "copy", "host/sample")
+        commands = re.findall(r"(?:run|with): (git .*)", result.stderr)
+        self.assertEqual(len(commands), 2, result.stderr)
+        for command in commands:
+            with self.subTest(command=command):
+                git("checkout", "-q", "main")
+                git("branch", "-f", "host/sample", "copy")
+                self.invoke(
+                    "sh",
+                    "-ec",
+                    command,
+                    GIT_AUTHOR_NAME="T",
+                    GIT_AUTHOR_EMAIL="t@localhost",
+                    GIT_COMMITTER_NAME="T",
+                    GIT_COMMITTER_EMAIL="t@localhost",
+                )
+                self.assertEqual(git("branch", "--show-current"), "main")
+                self.assertEqual(add("second").returncode, 0)
+                self.assertEqual(git("branch", "--show-current"), "host/sample")
+                user = "first" if "merge" in command else "second"
+                user_nix = self.home / "hosts/aarch64-darwin/sample/user.nix"
+                self.assertIn(f'username = "{user}"', user_nix.read_text())
+
     def test_host_platforms(self):
         for os_name, arch, allowed in [
             ("darwin", "aarch64", True),
