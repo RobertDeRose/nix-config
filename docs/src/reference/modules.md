@@ -70,9 +70,12 @@ Compose and the krun runtime.
 
 ### `modules/darwin/container.nix`
 
-After Homebrew runs, activation calls `modules/darwin/container-plugins.sh` as
-root to register the Apple Container plugins:
+After Homebrew runs and before Home Manager starts Apple Container, activation
+calls `modules/darwin/container-plugins.sh` as root to set up its plugins:
 
+- It links Apple Container's own plugins at `libexec/container` in the Homebrew
+  prefix. Its services do not start without them. The formula cannot create this
+  link, because Homebrew's sandbox does not let it write to `libexec`.
 - It links the Compose plugin if nothing exists at that path.
 - It installs or updates the krun plugin as the primary user. It installs the
   plugin's network helper as root, with a `sudoers` rule that lets the user run
@@ -81,10 +84,10 @@ root to register the Apple Container plugins:
 Before it changes the helper, the script checks that the krun package is
 complete, that root owns the directories of the helper and the `sudoers` rule and
 no one else can write to them, and that the new rule is valid. It replaces an
-installed file that has the wrong contents, owner or mode. If registration
-fails, activation prints a warning and the switch continues.
+installed file that has the wrong contents, owner or mode. If any of this fails,
+activation prints a warning and the switch continues.
 
-Both plugins live in Homebrew's shared `libexec/container-plugins` directory.
+Compose and krun live in Homebrew's shared `libexec/container-plugins` directory.
 Retry registration with `mise run nix:switch`. For manual krun setup, run
 `container-krun-runtime-setup --prefix "$(brew --prefix)"` as your regular user.
 After a runtime update, finish active jobs before restarting Apple Container with

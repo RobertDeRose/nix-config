@@ -61,7 +61,8 @@ class ContainerPluginsTest(FixtureTestCase):
         self.package = self.prefix / f"opt/{NAME}/libexec"
         self.compose = self.prefix / "opt/container-compose-plugin/libexec"
 
-        (self.prefix / "opt/container/libexec").mkdir(parents=True)
+        self.own_plugins = self.prefix / "opt/container/libexec/container"
+        self.own_plugins.mkdir(parents=True)
         for path in ("bin", "lib", "share", "cli"):
             (self.package / path).mkdir(parents=True)
         for path in (f".{NAME}", "config.toml", f"bin/{NAME}", *HELPER_FILES):
@@ -125,6 +126,9 @@ cp -R .{NAME} config.toml bin lib share "$target/\"""",
         result = self._run(TRUSTING)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("restart Apple Container", result.stderr)
+        self.assertEqual(
+            (self.prefix / "libexec/container").readlink(), self.own_plugins
+        )
         self.assertEqual((self.plugins / "compose").readlink(), self.compose)
         self.assertTrue((self.plugins / NAME / "config.toml").is_file())
         self.assertEqual(
@@ -160,15 +164,29 @@ cp -R .{NAME} config.toml bin lib share "$target/\"""",
         self.assertFalse(self.plugins.exists())
         self.assertFalse(self.trusted.exists())
 
+    def test_only_a_broken_link_to_own_plugins_is_replaced(self):
+        link = self.prefix / "libexec/container"
+        link.parent.mkdir()
+        for target, expected in [
+            (self.prefix / "missing", self.own_plugins),
+            (self.compose, self.compose),
+        ]:
+            with self.subTest(target=target):
+                link.unlink(missing_ok=True)
+                link.symlink_to(target)
+                self.assertEqual(self._run(TRUSTING).returncode, 0)
+                self.assertEqual(link.readlink(), expected)
+
     def test_existing_compose_entry_is_kept(self):
         self.plugins.mkdir(parents=True)
         (self.plugins / "compose").symlink_to("/nonexistent")
         self.assertEqual(self._run(TRUSTING).returncode, 0)
         self.assertEqual(str((self.plugins / "compose").readlink()), "/nonexistent")
 
-    def test_compose_failure_does_not_stop_krun(self):
+    def test_link_failures_do_not_stop_krun(self):
         result = self._run(TRUSTING, "ln() { return 1; }")
         self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("own plugins failed", result.stderr)
         self.assertIn("compose plugin registration failed", result.stderr)
         self.assertTrue(self.sudoers.exists())
         self.assertTrue((self.plugins / NAME).is_dir())

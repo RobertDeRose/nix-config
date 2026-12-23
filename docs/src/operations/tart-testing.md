@@ -31,14 +31,18 @@ to reuse a host directory.
    LaunchAgent uses the background `user` domain because there is no
    `gui` domain while the user is logged out.
 4. The test verifies that the guest stayed logged out and that the active
-   system matches the build result.
-   It stops and deletes the clone and removes temporary keys on success
+   system matches the build result. It then switches a second time, because the
+   steps that edit existing files do nothing on the first switch, and waits for
+   Apple Container's services to answer.
+5. It stops and deletes the clone and removes temporary keys on success
    or failure. If cleanup fails, inspect the printed VM name with `tart list`.
 
-The test checks the switch and its exit status. It does not exercise apps
-or keyboard shortcuts after login. With no GUI session, `activateSettings`
-can log hotkey errors while returning success. Review Homebrew warnings
-separately for post-install steps that require an interactive session.
+The test does not run containers, or exercise apps or keyboard shortcuts after
+login. With no GUI session, `activateSettings` can log hotkey errors while
+returning success. Homebrew also only warns when a post-install step fails, so
+check whether anything depends on that step. The one for `container` always
+fails here, and [`container-plugins.sh`](../reference/modules.md#modulesdarwincontainernix)
+creates its link instead.
 
 ## Using another image
 

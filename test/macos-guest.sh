@@ -58,3 +58,16 @@ test -f /nix/receipt.json
 test -f "$dir/user.nix"
 test -f /run/current-system/darwin-version
 test /run/current-system -ef result
+
+echo "==> Switching again"
+# Steps that edit existing files do nothing on the first switch. Only a new
+# shell has Nix on PATH.
+/bin/zsh -lc 'mise run nix:switch' < /dev/null
+test /run/current-system -ef result
+
+echo "==> Waiting for Apple Container"
+source test/lib.sh
+if ! wait_until 120 container system status; then
+  cat "$HOME/Library/Logs/container-system-start.log" >&2
+  exit 1
+fi

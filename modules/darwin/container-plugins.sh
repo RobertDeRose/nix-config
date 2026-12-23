@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Register the Homebrew-installed Compose and krun plugins with Apple Container.
+# Link Apple Container's own plugins and register Homebrew's Compose and krun.
 # Runs as root during activation: container-plugins.sh <homebrew-prefix> <user>
 #
 # container-krun-runtime-setup refuses to run as root and asks for sudo itself.
@@ -15,6 +15,25 @@ trusted="/Library/PrivilegedHelperTools/com.github.robertderose.$name"
 sudoers="/private/etc/sudoers.d/$name-native-vmnet"
 helper_files=(bin/container-krun-vmm-helper lib/libkrun.dylib lib/libkrun.provenance)
 root_stage=""
+
+# Link Container's own plugins into the prefix, where its services look for them.
+# The formula tries to do this itself, but Homebrew's sandbox keeps it out of
+# libexec. nix-homebrew does not create that directory in its root-owned prefix.
+# Globals:
+#   prefix, user
+# Outputs:
+#   Progress to stderr.
+# Returns:
+#   Nonzero if the directory or link could not be created.
+link_own_plugins() {
+  local link="$prefix/libexec/container"
+  [[ ! -e $link ]] || return 0
+  echo "linking Apple Container's own plugins..." >&2
+  if [[ ! -d "$prefix/libexec" ]]; then
+    install -d -o "$user" -g admin -m 0775 "$prefix/libexec" || return
+  fi
+  sudo --user="$user" -- ln -sfn "$prefix/opt/container/libexec/container" "$link"
+}
 
 # Link the Compose plugin unless something already occupies its place.
 # Globals:
@@ -200,7 +219,7 @@ register_krun() {
   fi
 }
 
-# Register both plugins once Homebrew has installed Container.
+# Set up the plugins once Homebrew has installed Container.
 # Globals:
 #   prefix, user, plugins: set from the arguments.
 #   name, root_stage
@@ -210,7 +229,7 @@ register_krun() {
 # Outputs:
 #   Progress, warnings and diagnostics to stderr.
 # Returns:
-#   Nonzero if the krun setup failed. A Compose failure is only a warning.
+#   Nonzero if the krun setup failed. Other failures are only warnings.
 main() {
   prefix="$1"
   user="$2"
@@ -220,6 +239,7 @@ main() {
   [[ -d "$prefix/opt/container/libexec" ]] || return 0
   trap '[[ -z "$root_stage" ]] || rm -rf "$root_stage"' EXIT
 
+  link_own_plugins || echo "warning: linking Apple Container's own plugins failed" >&2
   register_compose || echo "warning: container compose plugin registration failed" >&2
   # Called on its own: errexit is off inside functions tested by || or if.
   register_krun

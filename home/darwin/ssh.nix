@@ -37,6 +37,8 @@ in
   home.activation.sshDirectory = lib.hm.dag.entryBetween [ "linkGeneration" ] [ "writeBoundary" ] ''
     [[ -d $HOME/.ssh ]] || run mkdir -m 700 "$HOME/.ssh"
   '';
+  # Activation runs without the system directories on PATH.
+  home.extraActivationPath = [ pkgs.gawk ];
   home.activation.sshConfigInclude = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
     run ${pkgs.bash}/bin/bash ${../activation/ssh-include.sh} ${lib.escapeShellArg "~/${managedConfig}"}
   '';
