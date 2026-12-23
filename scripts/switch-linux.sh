@@ -49,7 +49,7 @@ for flag in "$@"; do
     --verbose) switch+=(--verbose) ;;
   esac
 done
-"$repo/result/bin/system-manager" "${switch[@]}"
+run_system_manager "$repo/result/bin/system-manager" "${switch[@]}"
 
 echo "==> Activating home-manager configuration..."
 nix build "${NIX_FLAGS[@]}" "$@" --out-link "$repo/.hm-result" "$repo#homeConfigurations.\"$host\".activationPackage"

@@ -39,6 +39,10 @@ It is the only place to edit them. The macOS and Linux system modules,
 read it. The scripts parse it without `jq`, so keep each key a plain list of
 strings.
 
+The system-manager CLI adds a cache of its own to every build. `nix:switch` and
+`nix:deploy` override it, so system-manager only uses the caches in the Nix
+settings of the machine that builds.
+
 ## Garbage Collection
 
 On macOS, `modules/darwin/config.nix` schedules a weekly garbage collection

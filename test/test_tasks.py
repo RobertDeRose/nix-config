@@ -21,6 +21,12 @@ SYSTEM_PATH = re.compile(
     r"|run/current-system|usr/local/bin)\b)"
 )
 
+# Options that limit system-manager to the caches a stubbed "nix config show" prints.
+CACHE_OPTIONS = (
+    "<--nix-option><substituters><local substituters>"
+    "<--nix-option><trusted-public-keys><local trusted-public-keys>"
+)
+
 # Stubs that report which account a command was switched to.
 SUDO = """if [[ $1 == -u ]]; then export SWITCHED="sudo $2"; shift 2; fi
 exec "$@\""""
@@ -720,6 +726,8 @@ printf 'tester:x:1000:1000::%s:/bin/bash\\n' "$ACCOUNT\"""",
             "nix",
             """if [[ $1 == eval ]]; then
   printf 'tester\\n/home/tester'
+elif [[ $1 == config ]]; then
+  echo "local ${!#}"
 else
   echo "$*" >> "$HOME/builds"
 fi""",
@@ -735,7 +743,7 @@ esac""",
         self.stub("sudo", SUDO)
         self.stub("runuser", RUNUSER)
         self.stub("install", "exit 0")
-        self.stub_command("result/bin/system-manager", 'echo "$*"')
+        self.stub_command("result/bin/system-manager", 'printf "<%s>" "$@"; echo')
         self.stub_command(
             ".hm-result/activate",
             'echo "${SWITCHED:-direct}: $USER $HOME $HOME_MANAGER_BACKUP_EXT"',
@@ -753,7 +761,8 @@ esac""",
                     HOME_MANAGER_USER="tester",
                 )
                 self.assertIn(
-                    f'switch --flake {self.home}#"sample" --sudo --nix-option show-trace true --verbose',
+                    f'<switch><--flake><{self.home}#"sample"><--sudo>'
+                    f"<--nix-option><show-trace><true><--verbose>{CACHE_OPTIONS}",
                     result.stdout.splitlines(),
                 )
                 self.assertIn(
@@ -907,10 +916,13 @@ class DeployTest(TaskTestCase):
   *config.home*) printf 'tester\\n/srv/test $HOME' ;;
   *githubUsername*) echo tester ;;
   path-info*) echo "$HOME/generation" ;;
+  "config show "*) echo "local ${!#}" ;;
 esac""",
         )
         self.stub("curl", "echo public-key")
-        self.stub_command("result/bin/system-manager", 'echo "$*" > "$HOME/system"')
+        self.stub_command(
+            "result/bin/system-manager", 'printf "<%s>" "$@" > "$HOME/system"'
+        )
         self.stub(
             "ssh",
             """case "$1 $2" in
@@ -1049,16 +1061,16 @@ mv "$HOME/profile" "{self.bin.parent}"
 
     def test_system_manager_asks_for_a_password_only_if_needed(self):
         for user, status, flags in [
-            ("admin", "0", " --sudo"),
-            ("admin", "1", " --ask-sudo-password"),
+            ("admin", "0", "<--sudo>"),
+            ("admin", "1", "<--ask-sudo-password>"),
             ("root", "1", ""),
         ]:
             with self.subTest(user=user, status=status):
                 self._deploy(SSH_USER=user, SUDO=status)
                 self.assertEqual(
-                    (self.home / "system").read_text().strip(),
-                    "--target-host example switch"
-                    f' --flake .#systemConfigs."sample"{flags}',
+                    (self.home / "system").read_text(),
+                    "<--target-host><example><switch>"
+                    f'<--flake><.#systemConfigs."sample">{flags}{CACHE_OPTIONS}',
                 )
 
     def test_setup_fails_without_a_working_daemon(self):
@@ -1084,9 +1096,9 @@ mv "$HOME/profile" "{self.bin.parent}"
     def test_home_is_activated_on_target(self):
         self._deploy(usage_debug="true")
         self.assertEqual(
-            (self.home / "system").read_text().strip(),
-            "--target-host example switch --nix-option show-trace true --verbose"
-            ' --flake .#systemConfigs."sample" --ask-sudo-password',
+            (self.home / "system").read_text(),
+            "<--target-host><example><switch><--nix-option><show-trace><true><--verbose>"
+            f'<--flake><.#systemConfigs."sample"><--ask-sudo-password>{CACHE_OPTIONS}',
         )
 
         self.stub("getent", "echo 'tester:x:1000:1000::/srv/test $HOME:/bin/bash'")

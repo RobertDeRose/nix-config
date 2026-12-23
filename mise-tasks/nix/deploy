@@ -110,7 +110,7 @@ if [[ $ssh_user != root ]]; then
 fi
 
 echo "==> Deploying system config '$config_name' to $target_host..."
-"${system_manager[@]}"
+run_system_manager "${system_manager[@]}"
 
 echo "==> Building home-manager activation for '$config_name'..."
 home_target=".#homeConfigurations.\"$config_name\".activationPackage"

@@ -148,6 +148,21 @@ restart_nix_daemon() {
   wait_for_nix_daemon
 }
 
+# Run system-manager's CLI with the binary caches this machine is configured to
+# use. The CLI adds its own cache to every nix command, and only setting both
+# lists outright removes it.
+# Arguments:
+#   $1: Path of the CLI.
+#   Remaining arguments: its arguments, including the subcommand.
+# Returns:
+#   The CLI's status, or non-zero if the settings can't be read.
+run_system_manager() {
+  local substituters keys
+  substituters="$(nix config show "${NIX_FLAGS[@]}" substituters)" || return
+  keys="$(nix config show "${NIX_FLAGS[@]}" trusted-public-keys)" || return
+  "$@" --nix-option substituters "$substituters" --nix-option trusted-public-keys "$keys"
+}
+
 # Let Nix download GitHub inputs with a token to avoid the anonymous rate limit.
 # Prefers GITHUB_TOKEN and falls back to the gh CLI's login.
 # Globals:
