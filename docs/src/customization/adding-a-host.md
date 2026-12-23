@@ -71,7 +71,8 @@ Then create `systems/x86_64-linux/<hostname>/user.nix` the same way.
 ## Testing
 
 For a manual host, run `git add` on the new directory before evaluation. Flakes
-read tracked files. Commit the scaffold before bootstrapping on another machine.
+read tracked files. Commit and push the scaffold before bootstrapping another
+machine, which clones it from GitHub. If it is not on `main`, set `BRANCH` there.
 
 ```bash
 # macOS -- build without activating

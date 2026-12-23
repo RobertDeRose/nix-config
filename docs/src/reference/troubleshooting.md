@@ -7,15 +7,28 @@
 The first switch on a Mac moves the installer's `/etc/nix/nix.conf`
 and any `/etc/nix/nix.custom.conf` aside. If nix-darwin reports other
 unexpected files in `/etc`, inspect each one. For files you want nix-darwin
-to manage, rename each with a `.before-nix-darwin` suffix, preserving any
-existing backups. A copy leaves the original in the way.
+to manage, rename each with a `.before-nix-darwin` suffix. A copy leaves the
+original in the way.
 
 ```bash
-sudo mv /etc/zshrc /etc/zshrc.before-nix-darwin
+sudo mv -n /etc/zshrc /etc/zshrc.before-nix-darwin
 ```
+
+If that backup already exists, `mv -n` leaves the file in place. Rename the old
+backup first, then run the command again.
 
 Retry with `mise run activate <hostname>` once all reported conflicts are
 resolved.
+
+### Bootstrap stops with "Nix is installed but does not work"
+
+A failed or interrupted Nix installation leaves its receipt behind. Remove the
+partial installation, then bootstrap again. This deletes `/nix`, so use it only
+if the installation never finished.
+
+```bash
+sudo /nix/nix-installer uninstall
+```
 
 ### Font names don't match after update
 

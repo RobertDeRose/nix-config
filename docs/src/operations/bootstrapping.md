@@ -41,8 +41,9 @@ curl -sSfL https://raw.githubusercontent.com/example/nix-config/main/bootstrap.s
 - **Pick the host directory.** `add-host` leaves an existing, committed host
   directory untouched. To replace a Mac with a new one that should share its
   settings, copy `hosts/<arch>-darwin/<old>/` to `hosts/<arch>-darwin/<new>/`,
-  update `user.nix` for the new account and commit it before bootstrapping.
-  A hostname with no directory gets the basic Darwin template.
+  update `user.nix` for the new account, then commit and push it before
+  bootstrapping. If it is not on `main`, set `BRANCH`. A hostname with no
+  directory in the clone gets the basic Darwin template.
 
 ## What It Does
 
