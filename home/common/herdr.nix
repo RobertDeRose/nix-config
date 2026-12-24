@@ -1,8 +1,9 @@
-# home/common/herdr.nix
 # Herdr terminal multiplexer for AI agents.
-{ pkgs, inputs, ... }:
 {
-  home.packages = [
-    inputs.llmagents.packages.${pkgs.stdenv.hostPlatform.system}.herdr
-  ];
+  programs.herdr = {
+    enable = true;
+    # Merge into a writable config.toml so herdr can keep saving its own settings.
+    mutableSettings = true;
+    settings.onboarding = false;
+  };
 }

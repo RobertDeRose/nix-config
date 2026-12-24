@@ -1,13 +1,13 @@
-# modules/darwin/config.nix
 # nix-darwin-specific Nix daemon settings: caches, GC, trusted users,
 # experimental features, and the upstream Nix daemon.
 {
+  lib,
   pkgs,
   username,
   ...
 }:
 let
-  cache = import ../common/cache.nix;
+  cache = lib.importJSON ../common/cache.json;
 in
 {
   nixpkgs.config.allowUnfree = true;
@@ -26,8 +26,7 @@ in
       ];
       trusted-users = [ username ];
 
-      # Bake extra caches into nix.conf so darwin-rebuild can use them without
-      # relying on flake-level accept-flake-config behavior.
+      # Set in nix.conf, because flake-level caches need each user's consent.
       extra-substituters = cache.substituters;
       extra-trusted-public-keys = cache.trustedPublicKeys;
       # Upstream Nix 2.24+ setting.

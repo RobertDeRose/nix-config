@@ -1,6 +1,10 @@
-# home/common/default.nix
 # Shared home-manager config — imported by both home/darwin.nix and home/linux.nix.
-{ username, ... }:
+{
+  lib,
+  pkgs,
+  username,
+  ...
+}:
 {
   imports = [
     ./core.nix
@@ -9,24 +13,20 @@
     ./helix.nix
     ./herdr.nix
     ./htop.nix
-    #./opencode.nix
-    #./pi.nix
     ./shell.nix
-    ./zellij.nix
+    ./worktrunk.nix
   ];
+
+  # Pass Home Manager's lib, because callPackage would supply one without lib.hm.
+  _module.args.seedToml = pkgs.callPackage ../activation/seed-toml.nix { inherit lib; };
 
   home = {
     inherit username;
-    # homeDirectory is set per-platform in home/darwin.nix and home/linux.nix
+    # homeDirectory: nix-darwin derives it from users.users.<name>.home;
+    # home/linux.nix sets it for standalone Home Manager.
     stateVersion = "25.11";
-    # We started with 25.11 but using unstable for packages
+    # Keep the home state version stable while tracking unstable packages.
     enableNixpkgsReleaseCheck = false;
-  };
-
-  programs.worktrunk = {
-    enable = true;
-    enableZshIntegration = true;
-    enableBashIntegration = true;
   };
 
   programs.home-manager.enable = true;

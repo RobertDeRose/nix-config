@@ -1,35 +1,13 @@
-# modules/darwin/apps.nix
-# macOS-only: system-wide nix packages + Homebrew casks/formulae.
-# GUI apps and anything macOS-specific live here.
-# Cross-platform CLI tools belong in home/common/core.nix instead.
+# Shared macOS Homebrew catalog. User CLI tools live in home/common.
+{ username, ... }:
 {
-  pkgs,
-  lib,
-  username,
-  ...
-}:
-let
-  isAarch64 = pkgs.stdenv.hostPlatform.isAarch64;
-in
-{
-  # System-wide packages available to all users.
-  # Prefer home-manager's home.packages for user-level tools.
-  environment.systemPackages = with pkgs; [
-    bat
-    devenv
-    eza
-    git
-    fastfetch
-  ];
-
   # Homebrew installation managed declaratively via nix-homebrew.
   # On a fresh machine, nix-darwin will install Homebrew automatically.
   nix-homebrew = {
     enable = true;
     user = username;
     autoMigrate = true; # migrate existing manual Homebrew installs
-    # Home Manager supplies the stable Homebrew environment below. Avoid
-    # running `brew shellenv` for every interactive zsh process.
+    # home/darwin/shell.nix sets the environment without spawning brew.
     enableZshIntegration = false;
     extraEnv.HOMEBREW_NO_ENV_HINTS = "1";
   };
@@ -49,19 +27,33 @@ in
         trusted = true;
       }
       {
-        name = "macos-fuse-t/cask";
+        name = "modem-dev/tap";
         trusted = true;
       }
       {
-        name = "modem-dev/tap";
+        name = "robertderose/tap";
+        trusted = true;
+      }
+      {
+        name = "stablyai/orca";
         trusted = true;
       }
     ];
 
-    # brew install — CLI tools that aren't in nixpkgs (or are marked EOL there)
+    # brew install — CLI tools that mise can't provide, or that must live in
+    # Homebrew's prefix. Prefer home/common/mise.nix for new CLI tools.
     brews = [
-      "worktrunk" # Installed via Homebrew to avoid uncached local Rust builds
       "modem-dev/tap/hunk"
+
+      # Apple container stack. services.container-builder and the plugins
+      # below expect Homebrew's `container`, so keep all three here.
+      "container"
+      "robertderose/tap/container-compose-plugin" # `container compose`
+      # container.nix registers both plugins and installs the network helper.
+      "robertderose/tap/container-krun-runtime"
+
+      "picocom" # serial console
+      "wget"
     ];
 
     # brew install --cask ...
@@ -69,28 +61,23 @@ in
       "dropbox"
       "google-chrome"
       "maccy"
-
-      "raycast" # Launcher (alt/option + space)
-      "stats" # System monitor
+      # Meta's Muse (muse.ai) is installed by hand: its `muse` cask was disabled
+      # on 2026-10-01 because Meta's download needs a signed URL. It auto-updates.
+      "tailscale-app"
+      "vorssaint" # Menu bar system monitor and keep-awake
 
       # Development
       "balenaetcher"
+      "chatgpt"
       "claude"
       "cmux" # Ghostty-based terminal for AI coding agents
-      "docker-desktop"
       "imageoptim"
-      "insomnia" # REST client
       "ghostty"
-      "iterm2"
-      "macos-fuse-t/cask/fuse-t"
-      "macos-fuse-t/cask/fuse-t-sshfs"
-      "obsidian"
+      "stablyai/orca/orca" # Orca agent IDE; bare `orca` is an unrelated Plotly cask
       "pearcleaner"
       "rectangle"
+      "t3-code@nightly" # T3 Code, nightly channel
       "zed"
-    ]
-    ++ lib.optionals isAarch64 [
-      "chatgpt" # aarch64 only
     ];
 
     # App Store apps via mas.
@@ -103,7 +90,7 @@ in
     masApps = {
       Amphetamine = 937984704;
       Bitwarden = 1352778147;
-      "Keynote: Design Presentations" = 361285480;
+      Hush = 1544743900; # Safari content blocker
       "Numbers: Make Spreadsheets" = 361304891;
       "Pages: Create Documents" = 361309726;
       "Windows App" = 1295203466;

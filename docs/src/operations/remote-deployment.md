@@ -1,39 +1,62 @@
 # Remote Deployment
 
-Linux hosts can be configured remotely from a macOS machine using the
-`nix:deploy` task.
-
-## How It Works
-
-The deploy task:
-
-1. Builds the system-manager and home-manager configurations **locally** (or on
-   the configured Linux builder if cross-compiling)
-2. Copies the built closures to the remote host via SSH
-3. Activates system-manager and home-manager on the remote host
-
-## Usage
+`nix:deploy` builds a Linux host's system and Home Manager configurations on
+this machine and activates both on the host over SSH.
 
 ```bash
 mise run nix:deploy <user@host-or-ssh-alias> [config-name]
 ```
 
-If the config name is omitted, the task resolves it from `hostname -s` on the
-remote machine.
+Without a config name, the task uses the host's own short hostname. Add
+`--debug` for verbose output and Nix traces.
 
 ## Prerequisites
 
-- The remote host must have Nix installed
-- SSH access with key-based authentication
-- The local machine must be able to build `aarch64-linux` or `x86_64-linux`
-  derivations (via the configured Linux builder or another remote builder)
+- **A host configuration** in `systems/<arch>-linux/<config-name>/`. See
+  [Adding a New Host](../customization/adding-a-host.md).
+- **A GitHub username** in its `user.nix`, for an account with at least one
+  public SSH key. The host authorizes those keys for the managed account.
+- **A managed account** in `user.nix` that isn't `root`. After the system
+  switch, it must exist with the home directory that Home Manager expects.
+- **SSH access as root, as the managed account or as another account with
+  passwordless sudo.** If key authentication fails, the task runs
+  `ssh-copy-id`, so a password is enough the first time.
+- **A builder for the host's architecture.** The [Linux Builder](./linux-builder.md)
+  covers `aarch64-linux`. For `x86_64-linux`, configure another remote builder.
 
-## SSH Key Setup
+## What It Does
 
-This repo uses the [Bitwarden SSH agent](https://bitwarden.com/help/ssh-agent/)
-on macOS for key management. The SSH agent configuration is in
-`home/darwin/ssh.nix` and uses the Bitwarden Desktop app's sandboxed socket.
+1. Checks the host configuration, usernames and GitHub keys before it touches
+   the host.
+2. Sets up Nix on the host, as described below.
+3. Builds the system configuration here, copies it over and switches
+   system-manager. It asks for a sudo password only if the SSH user needs one.
+4. Builds Home Manager here, copies it over, checks the managed account and
+   its home directory, and activates it as that account.
 
-For remote hosts, SSH authorized keys are fetched from GitHub
-(`github.com/<username>.keys`) with a caching mechanism configured in
-`modules/linux/system.nix`.
+## Remote Nix Setup
+
+Every deployment runs `scripts/setup-remote-nix.sh` on the host.
+
+- If the host has no Nix, it installs upstream Nix with `curl`.
+- If `nix` or `nix-store` was missing from the `PATH` of a noninteractive SSH
+  session, it links both from `/nix/var/nix/profiles/default/bin` into
+  `/usr/local/bin`. For a nonstandard installation, put both commands on that
+  `PATH` yourself and retry.
+- It adds the SSH user to `extra-trusted-users` in `/etc/nix/nix.conf`, so the
+  host accepts the copied builds, and adds the shared
+  [binary caches](../architecture/nix-toolchain.md#binary-caches). Then it
+  restarts the Nix daemon. Deployment stops if the restart fails.
+
+Setup only adds missing settings. When a cache is dropped from this repo,
+remove its entry from the host's `nix.conf` by hand.
+
+## SSH Keys
+
+On macOS, keys come from the
+[Bitwarden SSH agent](https://bitwarden.com/help/ssh-agent/), configured in
+`home/darwin/ssh.nix`.
+
+On the host, a service from `modules/linux/system.nix` copies the managed
+account's keys from `github.com/<username>.keys` to `/etc/ssh/authorized_keys.d/`.
+If GitHub is unreachable, it keeps the last copy.

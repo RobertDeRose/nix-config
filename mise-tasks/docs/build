@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+#MISE description="Build the documentation site (mdBook)"
+#MISE quiet=true
+set -euo pipefail
+
+cd docs
+
+if ! command -v mdbook &> /dev/null; then
+  echo "Error: mdbook not found. Install it with 'mise install' (macOS or x86-64 Linux only)." >&2
+  exit 1
+fi
+mdbook build
+
+echo ""
+echo "Documentation built to book/"
+echo "Open book/index.html in a browser to view."

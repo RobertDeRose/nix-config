@@ -1,13 +1,14 @@
-# home/common/git.nix
 # Cross-platform git configuration.
 {
+  config,
   lib,
-  pkgs,
-  username,
   useremail,
   fullname,
   ...
 }:
+let
+  signingKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMh0unYuO0QLZdrqlTx63N1NwoIpwt4BfGwQVkYbOikA";
+in
 {
   # `programs.git` will generate the config file: ~/.config/git/config
   # to make git use this config file, `~/.gitconfig` should not exist!
@@ -18,10 +19,7 @@
 
   # Allowed signers file for SSH commit signature verification.
   # Maps your email to your public key so `git log --show-signature` works.
-  home.file.".config/git/allowed_signers".text =
-    "${useremail} ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMh0unYuO0QLZdrqlTx63N1NwoIpwt4BfGwQVkYbOikA";
-
-  programs.difftastic.git.enable = !pkgs.stdenv.hostPlatform.isDarwin;
+  xdg.configFile."git/allowed_signers".text = "${useremail} ${signingKey}";
 
   programs.git = {
     enable = true;
@@ -30,29 +28,16 @@
       ".jj"
       ".bash_history"
       ".shell"
-      ".pi-subagents"
-      ".pi"
     ];
     settings = {
       core = {
         autocrlf = "input";
-        editor = "hx";
         whitespace = "trailing-space,space-before-tab";
-      }
-      // lib.optionalAttrs pkgs.stdenv.hostPlatform.isDarwin {
-        pager = "bat -l gitlog -p";
       };
-      pager = lib.optionalAttrs pkgs.stdenv.hostPlatform.isDarwin {
-        diff = "hunk pager";
-        show = "hunk pager";
-      };
-      commit = {
-        gpgsign = pkgs.stdenv.hostPlatform.isDarwin;
-        verbose = false;
-      };
+      commit.verbose = false;
       credential.helper = "cache --timeout=3600";
       grep.lineNumber = true;
-      gpg.ssh.allowedSignersFile = "~/.config/git/allowed_signers";
+      gpg.ssh.allowedSignersFile = "${config.xdg.configHome}/git/allowed_signers";
       init.defaultBranch = "main";
       merge.conflictstyle = "zdiff3";
       pull = {
@@ -73,15 +58,9 @@
 
       trim.bases = "main,dev";
     };
-    includes = [
-      {
-        path = "~/workspace/personal/.gitconfig";
-        condition = "gitdir:~/workspace/personal/";
-      }
-    ];
     signing = {
       format = "ssh";
-      key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMh0unYuO0QLZdrqlTx63N1NwoIpwt4BfGwQVkYbOikA";
+      key = signingKey;
     };
   };
 
@@ -90,5 +69,13 @@
     gitCredentialHelper.enable = true;
   };
 
-  programs.lazygit.enable = true;
+  # Let gh create a writable config so `gh auth login` can update it.
+  xdg.configFile."gh/config.yml".enable = false;
+  # Home Manager cleans up the previous generation's link in linkGeneration.
+  home.activation.ghConfig = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
+    ghConfigDir=${lib.escapeShellArg "${config.xdg.configHome}/gh"}
+    if [[ ! -e "$ghConfigDir/config.yml" && ! -L "$ghConfigDir/config.yml" ]]; then
+      run env GH_CONFIG_DIR="$ghConfigDir" ${lib.getExe config.programs.gh.package} config set git_protocol ssh
+    fi
+  '';
 }

@@ -10,7 +10,7 @@ flake. The architecture splits into three layers:
 
 ## Platform Split
 
-**macOS** uses [nix-darwin](https://github.com/LnL7/nix-darwin) for system config.
+**macOS** uses [nix-darwin](https://github.com/nix-darwin/nix-darwin) for system config.
 Home-manager runs as a nix-darwin module, so a single `darwin-rebuild switch` applies
 both system and user changes.
 
@@ -23,14 +23,16 @@ is not NixOS -- it manages config files and services on an existing distro.
 
 ```
 flake.nix
-├── modules/common/        Shared cross-platform system building blocks (cache data)
-├── modules/darwin/        Nix daemon config, system defaults, Homebrew, fonts, iTerm2
-├── modules/linux/         system-manager SSH, users, packages, Nix substituters
-├── home/common/           Cross-platform: shell, git, editors, tools
-├── home/darwin.nix        macOS-specific entry point + SSH agent
-├── home/linux.nix         Linux-specific entry point
-├── hosts/<arch>-darwin/   Per-host Darwin overrides
-└── systems/<arch>-linux/  Per-host Linux overrides
+├── modules/common/        Binary cache data for both platforms
+├── modules/darwin/        Nix daemon, macOS defaults, fonts, Homebrew, container
+│                          plugins, host wiring and the work profile
+├── modules/linux/         system-manager: SSH, users, packages, Nix settings
+├── home/common/           Cross-platform: shell, Git, editor, tools
+├── home/darwin.nix        macOS entry point
+├── home/darwin/           macOS shell, Git, SSH, GUI tools, Apple Container, work settings
+├── home/linux.nix         Linux entry point
+├── hosts/<arch>-darwin/   Per-host macOS settings
+└── systems/<arch>-linux/  Per-host Linux settings
 ```
 
 See the sub-pages for details on each layer.

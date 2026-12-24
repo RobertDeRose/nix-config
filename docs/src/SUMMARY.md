@@ -23,7 +23,8 @@
 - [Day-to-Day Commands](./operations/day-to-day.md)
 - [Remote Deployment](./operations/remote-deployment.md)
 - [Linux Builder](./operations/linux-builder.md)
-- [Apple Container Testing](./operations/apple-container-testing.md)
+- [Testing](./operations/testing.md)
+  - [macOS Guest Test](./operations/tart-testing.md)
 
 ## Reference
 

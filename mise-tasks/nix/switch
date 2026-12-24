@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+#MISE description="Apply the nix config for the current host (auto-detects Darwin or Linux)"
+#MISE quiet=true
+#USAGE flag "-d --debug" help="Show verbose output and nix traces for debugging"
+set -euo pipefail
+source scripts/lib.sh
+
+repo="$(git rev-parse --show-toplevel)"
+export_github_token
+
+set -- "$(hostname -s)"
+if [[ ${usage_debug:-} == true ]]; then
+  set -- "$@" --show-trace --verbose
+fi
+
+echo ""
+bash "$repo/scripts/switch-$(uname -s | tr '[:upper:]' '[:lower:]').sh" "$@"

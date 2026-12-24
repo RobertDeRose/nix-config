@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+#MISE description="Run Apple Container remote deployment validation"
+#MISE depends=["test:image"]
+#MISE quiet=true
+set -euo pipefail
+
+source test/with-container.sh
+TARGET="tester"
+SSH_KEY="$HOME/.ssh/id_ed25519"
+PUBKEY_FILE="$HOME/.ssh/id_ed25519.pub"
+KNOWN_HOSTS="$HOME/.ssh/known_hosts"
+REPO_ROOT="$PWD"
+STAGE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/nix-config-deploy.XXXXXX")"
+
+cleanup() {
+  rm -rf "$STAGE_DIR"
+}
+completed=false
+trap 'finish_run cleanup' EXIT
+
+if [ ! -f "$SSH_KEY" ] || [ ! -f "$PUBKEY_FILE" ]; then
+  echo "ERROR: SSH keypair not found at $SSH_KEY / $PUBKEY_FILE" >&2
+  exit 1
+fi
+
+echo "==> Preparing staged repo copy for deploy test..."
+rsync -a --delete \
+  --exclude .git \
+  --exclude result \
+  --exclude .hm-result \
+  "$REPO_ROOT/" "$STAGE_DIR/"
+git -C "$STAGE_DIR" init -q
+git -C "$STAGE_DIR" add -A
+mise trust "$STAGE_DIR/mise.toml" > /dev/null
+mkdir -p "$STAGE_DIR/systems/aarch64-linux/apple-ssh-test"
+cp "$STAGE_DIR/templates/linux/system.nix" "$STAGE_DIR/systems/aarch64-linux/apple-ssh-test/system.nix"
+cp "$STAGE_DIR/templates/linux/home.nix" "$STAGE_DIR/systems/aarch64-linux/apple-ssh-test/home.nix"
+cat > "$STAGE_DIR/systems/aarch64-linux/apple-ssh-test/user.nix" << 'EOF'
+{
+  username = "tester";
+  fullname = "Container Test User";
+  useremail = "tester@localhost";
+  githubUsername = "RobertDeRose";
+}
+EOF
+git -C "$STAGE_DIR" add -A
+
+deploy_test() {
+  local NAME="$1" IP
+  IP="$(container inspect "$NAME" | jq -er '.[0].status.networks[0].ipv4Address | split("/")[0]')"
+
+  echo "==> Installing public key for $TARGET@$IP..."
+  container exec -i "$NAME" sh -c 'install -o tester -g tester -m 600 /dev/stdin /home/tester/.ssh/authorized_keys' < "$PUBKEY_FILE"
+
+  echo "==> Waiting for SSH to accept connections..."
+  if ! wait_until 120 ssh -i "$SSH_KEY" -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=2 "$TARGET@$IP" true; then
+    echo "ERROR: SSH on $TARGET@$IP did not become ready in time." >&2
+    exit 1
+  fi
+
+  echo "==> Trusting remote host key in local known_hosts..."
+  touch "$KNOWN_HOSTS"
+  ssh-keygen -R "$IP" -f "$KNOWN_HOSTS" > /dev/null 2>&1 || true
+  ssh-keyscan "$IP" >> "$KNOWN_HOSTS"
+
+  echo "==> Running deployment test..."
+  (
+    cd "$STAGE_DIR"
+    GIT_SSH_COMMAND="ssh -i '$SSH_KEY' -o IdentitiesOnly=yes" mise run nix:deploy "$TARGET@$IP" apple-ssh-test
+  )
+
+  echo ""
+  echo "Deploy test completed against $TARGET@$IP using container '$NAME'."
+}
+with_test_container deploy_test
+completed=true

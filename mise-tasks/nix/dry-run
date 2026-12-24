@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+#MISE description="Dry-run a nix build target or the current host config"
+#MISE quiet=true
+#USAGE arg "[target]" help="Flake target to dry-run (example: .#packages.aarch64-darwin.default). Defaults to the current host system target."
+set -euo pipefail
+source scripts/lib.sh
+
+target="${usage_target:-}"
+if [[ -z $target ]]; then
+  target=".#$(system_attribute "$(hostname -s)")"
+fi
+
+echo "==> Dry-running $target"
+nix build "${NIX_FLAGS[@]}" --dry-run -L "$target"

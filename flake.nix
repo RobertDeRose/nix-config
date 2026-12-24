@@ -35,38 +35,18 @@
       inputs.darwin.follows = "darwin";
     };
 
-    llmagents = {
-      url = "github:numtide/llm-agents.nix";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-
-    worktrunk = {
-      url = "github:max-sixty/worktrunk";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-
     # Provide a default pin for system-manager so all evaluators
     # use lockfile revisions instead of GitHub HEAD lookups.
     system-manager = {
       url = "github:numtide/system-manager";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-
-    # System Manager for non-NixOS Linux (Ubuntu)
-    # (Kept above intentionally so it is always represented in flake.lock.)
-
   };
 
   outputs =
     inputs:
     let
       lib = inputs.nixpkgs.lib;
-      defaultUser = {
-        fullname = "Robert DeRose";
-        username = "rderose";
-        useremail = "rderose@checkpt.com";
-        githubUsername = "RobertDeRose";
-      };
       # Collect all Linux hosts from systems/*-linux/<hostname>/
       # Linux hosts live under systems/ (not hosts/) to avoid easy-hosts
       # auto-discovery, since easy-hosts assumes all *-linux dirs are NixOS.
@@ -89,11 +69,20 @@
             acc: hostname: _:
             let
               hostDir = archDir + "/${hostname}";
+              userNix = hostDir + "/user.nix";
+              hostUser =
+                if builtins.pathExists userNix then
+                  import userNix
+                else
+                  throw "Linux host '${hostname}' has no user.nix (expected ${toString userNix}). Run `mise run add-host ${hostname} linux ${lib.removeSuffix "-linux" archName}`.";
               system =
-                if lib.hasPrefix "x86_64" archName then
-                  "x86_64-linux"
-                else if lib.hasPrefix "aarch64" archName then
-                  "aarch64-linux"
+                if
+                  builtins.elem archName [
+                    "x86_64-linux"
+                    "aarch64-linux"
+                  ]
+                then
+                  archName
                 else
                   throw "Unsupported Linux architecture directory '${archName}'. Expected 'x86_64-linux' or 'aarch64-linux'.";
             in
@@ -103,7 +92,12 @@
               acc
               // {
                 "${hostname}" = {
-                  inherit hostname hostDir system;
+                  inherit
+                    hostname
+                    hostDir
+                    hostUser
+                    system
+                    ;
                 };
               }
           ) acc hostNames
@@ -111,16 +105,12 @@
 
       linuxHosts = lib.mapAttrs (
         _: host:
-        let
-          userNix = host.hostDir + "/user.nix";
-          hostUser = if builtins.pathExists userNix then import userNix else defaultUser;
-        in
         inputs.system-manager.lib.makeSystemConfig {
           modules = [
             { nixpkgs.hostPlatform = host.system; }
             ./modules/linux/system.nix
             {
-              _module.args = hostUser // {
+              _module.args = host.hostUser // {
                 inherit (host) hostname;
               };
             }
@@ -136,17 +126,13 @@
 
       linuxHomeConfigs = lib.mapAttrs (
         hostname: host:
-        let
-          userNix = host.hostDir + "/user.nix";
-          hostUser = if builtins.pathExists userNix then import userNix else defaultUser;
-        in
         inputs.home-manager.lib.homeManagerConfiguration {
           pkgs = import inputs.nixpkgs {
             system = host.system;
             config.allowUnfree = true;
           };
 
-          extraSpecialArgs = hostUser // {
+          extraSpecialArgs = host.hostUser // {
             inherit hostname;
             inherit inputs;
           };
@@ -174,7 +160,6 @@
       systems = [
         "aarch64-darwin"
         "aarch64-linux"
-        "x86_64-darwin"
         "x86_64-linux"
       ];
 
@@ -182,28 +167,23 @@
         { pkgs, system, ... }:
         {
           formatter = pkgs.nixfmt;
-          packages =
-            lib.optionalAttrs (builtins.hasAttr system inputs.system-manager.packages) {
-              system-manager = inputs.system-manager.packages.${system}.default;
-            }
-            // lib.optionalAttrs (builtins.hasAttr system inputs.llmagents.packages) {
-              opencode = inputs.llmagents.packages.${system}.opencode;
-              herdr = inputs.llmagents.packages.${system}.herdr;
-            }
-            // lib.optionalAttrs (builtins.hasAttr system inputs.worktrunk.packages) {
-              worktrunk = inputs.worktrunk.packages.${system}.worktrunk;
-            };
+          # Used by `activate`, `nix:switch`, and CI to run system-manager.
+          packages = lib.optionalAttrs (builtins.hasAttr system inputs.system-manager.packages) {
+            system-manager = inputs.system-manager.packages.${system}.default;
+          };
         };
 
       easy-hosts = {
         autoConstruct = true;
         path = ./hosts;
 
-        # Linux hosts live under systems/ and are built with system-manager,
-        # so easy-hosts only manages Darwin hosts from hosts/.
-
+        # easy-hosts copies hosts/ to its own store path, so a host module cannot
+        # import ../../modules. It takes shared modules from these arguments.
         shared.specialArgs = {
+          darwinHost = ./modules/darwin/host.nix;
+          # Hosts made from the template before darwinHost import this directly.
           hmDarwinModule = ./home/darwin.nix;
+          workMac = ./modules/darwin/work-mac.nix;
         };
 
         perClass = class: {
@@ -213,7 +193,7 @@
                 ./modules/darwin/config.nix
                 ./modules/darwin/system.nix
                 ./modules/darwin/apps.nix
-                ./modules/darwin/iterm2.nix
+                ./modules/darwin/container.nix
 
                 inputs."nix-hex-box".darwinModules.default
                 inputs.nix-homebrew.darwinModules.nix-homebrew
@@ -232,8 +212,6 @@
                       mkdir -p "$(dirname "$target")"
                       mv "$1" "$target"
                     ''}";
-                    # extraSpecialArgs and users are set per-host in each
-                    # host's default.nix via user.nix import.
                   }
                 )
               ]

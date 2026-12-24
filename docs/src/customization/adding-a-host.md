@@ -12,11 +12,35 @@ mise run add-host <hostname> [os] [arch]
 ```
 
 - `os` accepts `darwin` or `linux` (defaults to current machine)
-- `arch` accepts `aarch64` or `x86_64` (defaults to current machine)
+- `arch` defaults to the current machine. macOS requires `aarch64`.
+  Linux accepts `aarch64` and `x86_64`. Specify both arguments for a different platform.
 
-This creates the host directory from the appropriate template, generates
-`user.nix` from git config (or interactive prompts), creates a feature branch
-`host/<hostname>`, and commits the new files so the flake can see them.
+To set the identity yourself, for example when adding a host for another
+account, pass any of these flags:
+
+```bash
+mise run add-host <hostname> linux x86_64 \
+  --user jdoe \
+  --fullname "Jane Doe" \
+  --email jdoe@example.com \
+  --github jdoe
+```
+
+A Linux host lets the SSH keys of its GitHub account log in as the managed
+user, who has passwordless sudo. For a new Linux host, the task therefore asks
+for the GitHub username and suggests the owner of `origin`. To skip the
+question, pass `--github` or run `git config --global github.user <username>`.
+Without a terminal, one of the two is required. A new macOS host uses the owner
+of `origin` without asking, and so does CI.
+
+The task leaves hosts with a committed `user.nix` untouched. For a new host,
+it collects the other identity details from Git settings or prompts, switches
+to `host/<hostname>`, copies the template, writes `user.nix` and commits the
+new files. In CI it stages the files without switching branches or committing.
+
+If `host/<hostname>` already exists, for example from an earlier attempt, it
+must contain the current commit. Otherwise the task stops before it changes
+anything and shows how to update or delete that branch.
 
 ## Manual Way
 
@@ -50,37 +74,24 @@ Then create `systems/x86_64-linux/<hostname>/user.nix` the same way.
 
 ## Testing
 
-After creating the host directory:
+For a manual host, run `git add` on the new directory before evaluation. Flakes
+read tracked files. Commit and push the scaffold before bootstrapping another
+machine, which clones it from GitHub. If it is not on `main`, set `BRANCH` there.
 
 ```bash
 # macOS -- build without activating
-nix build --accept-flake-config '.#darwinConfigurations."<hostname>".system'
+nix build '.#darwinConfigurations."<hostname>".system'
 
 # Linux system-manager
-nix build --accept-flake-config '.#systemConfigs."<hostname>"'
+nix build '.#systemConfigs."<hostname>"'
 
 # Linux home-manager
-nix build --accept-flake-config '.#homeConfigurations."<hostname>".activationPackage'
+nix build '.#homeConfigurations."<hostname>".activationPackage'
 ```
-
-Quote hostnames in flake attribute paths when they contain characters that are
-not valid unquoted Nix identifiers, such as hyphens.
 
 ## Activating
 
-On the target machine:
-
-```bash
-# macOS
-sudo darwin-rebuild switch --flake .
-
-# Linux
-sudo system-manager switch --flake .
-home-manager switch --flake '.#"<hostname>"'
-```
-
-Or use the mise tasks which handle platform detection:
-
-```bash
-mise run nix:switch
-```
+On a new machine, use [Bootstrap](../operations/bootstrapping.md). On an
+already configured machine whose short hostname matches the directory, run
+`mise run nix:switch`. On Linux the managed account must exist with its
+configured home directory before activation.

@@ -45,15 +45,10 @@ jobs:
         run: |
           # nix flake check has known issues with easy-hosts readDir in the
           # nix store. Use targeted eval instead to validate each output.
-          set -x
+          set -exo pipefail
 
           # Verify flake metadata parses
           nix flake show --json | jq -r 'keys[]'
-
-          # Validate darwin configs evaluate (macOS)
-          if [[ "$(uname -s)" == "Darwin" ]]; then
-            nix eval --json '.#darwinConfigurations' --apply builtins.attrNames
-          fi
 
           # Validate linux configs evaluate (Linux)
           if [[ "$(uname -s)" == "Linux" ]]; then
@@ -62,25 +57,30 @@ jobs:
           fi
 
           # Validate formatter exists for this system
-          nix eval --raw '.#formatter' 2>/dev/null || true
+          system="$(nix eval --raw --impure --expr builtins.currentSystem)"
+          nix eval --raw ".#formatter.$system.drvPath"
+
+      - name: Test bootstrap and activation behavior
+        run: bash test/run.sh
 
       - name: Build Darwin configurations (macOS only)
         if: matrix.os == 'macos-latest'
         run: |
-          for host in $(nix eval --json '.#darwinConfigurations' 2>/dev/null | jq -r 'keys[]' 2>/dev/null); do
+          hosts_json="$(nix eval --json '.#darwinConfigurations' --apply builtins.attrNames)"
+          hosts="$(jq -er 'if length > 0 then .[] else error("No Darwin hosts") end' <<< "$hosts_json")"
+          while IFS= read -r host; do
             echo "==> Building darwinConfigurations.$host"
             nix build ".#darwinConfigurations.$host.system" --no-link
-          done
+          done <<< "$hosts"
 
       - name: Build Linux system configurations (Linux only)
         if: startsWith(matrix.os, 'ubuntu')
         run: |
-          set -o pipefail
-
           current_system="$(nix eval --raw --impure --expr 'builtins.currentSystem')"
           hosts_json="$(nix eval --json '.#systemConfigs' --apply builtins.attrNames)"
+          hosts="$(jq -er 'if length > 0 then .[] else error("No Linux system hosts") end' <<< "$hosts_json")"
 
-          for host in $(jq -r '.[]' <<< "$hosts_json"); do
+          while IFS= read -r host; do
             host_platform_json="$(nix eval --json ".#systemConfigs.\"$host\".config.nixpkgs.hostPlatform")"
             host_system="$(jq -r 'if type == "string" then . else .system end' <<< "$host_platform_json")"
             if [ "$host_system" != "$current_system" ]; then
@@ -90,15 +90,16 @@ jobs:
 
             echo "==> Building systemConfigs.$host"
             nix build ".#systemConfigs.\"$host\"" --no-link
-          done
+          done <<< "$hosts"
 
       - name: Build Linux home-manager configurations (Linux only)
         if: startsWith(matrix.os, 'ubuntu')
         run: |
           current_system="$(nix eval --raw --impure --expr 'builtins.currentSystem')"
           hosts_json="$(nix eval --json '.#homeConfigurations' --apply builtins.attrNames)"
+          hosts="$(jq -er 'if length > 0 then .[] else error("No Home Manager hosts") end' <<< "$hosts_json")"
 
-          for host in $(jq -r '.[]' <<< "$hosts_json"); do
+          while IFS= read -r host; do
             host_system="$(nix eval --raw ".#homeConfigurations.\"$host\".pkgs.stdenv.hostPlatform.system")"
             if [ "$host_system" != "$current_system" ]; then
               echo "==> Skipping homeConfigurations.$host ($host_system on $current_system runner)"
@@ -107,7 +108,7 @@ jobs:
 
             echo "==> Building homeConfigurations.$host.activationPackage"
             nix build ".#homeConfigurations.\"$host\".activationPackage" --no-link
-          done
+          done <<< "$hosts"
 
   bootstrap-steps:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.ref != 'automation/refresh-flake-lock'
@@ -119,6 +120,7 @@ jobs:
           - macos-latest
     env:
       GITHUB_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
 
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
