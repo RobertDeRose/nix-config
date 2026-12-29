@@ -12,7 +12,7 @@
     ./darwin/zed.nix
   ];
 
-  home.file.".claude/CLAUDE.md".text = lib.mkAfter (builtins.readFile ../dotfiles/claude/darwin.md);
+  home.file.".agents/AGENTS.md".text = lib.mkAfter (builtins.readFile ../dotfiles/agents/darwin.md);
 
   fonts.fontconfig.enable = true;
 

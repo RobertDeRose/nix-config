@@ -106,9 +106,12 @@
 │       ├── work-mac.nix           # Work tools, SSH hosts and Git identity
 │       └── lab.zsh                # lab
 │
-├── dotfiles/claude/
-│   ├── CLAUDE.md                  # Shared Claude instructions
-│   └── darwin.md                  # macOS additions
+├── dotfiles/
+│   ├── agents/
+│   │   ├── AGENTS.md              # Shared Codex, Antigravity and Claude Code instructions
+│   │   └── darwin.md              # macOS additions
+│   └── claude/
+│       └── CLAUDE.md              # Shared import and Claude Code rules
 │
 ├── files/
 │   ├── scripts/

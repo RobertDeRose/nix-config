@@ -125,8 +125,12 @@ Shared tools include `bat`, `eza`, `fzf`, `jq`, `ripgrep`, `yq`, `git-absorb`,
 It installs the [CLI helpers](../customization/shell-and-prompt.md#cli-helpers)
 in `~/.local/bin`.
 
-It writes `~/.claude/CLAUDE.md` from `dotfiles/claude/CLAUDE.md`. macOS also
-appends `dotfiles/claude/darwin.md`. Claude and Orca retain control of
+Edit `dotfiles/agents/AGENTS.md` for global Codex, Antigravity, and Claude Code
+instructions. Home Manager installs it at `~/.agents/AGENTS.md`, appending
+`dotfiles/agents/darwin.md` on macOS. It links `~/.codex/AGENTS.md` and
+`~/.gemini/AGENTS.md` to the shared file. The Claude Code file at
+`~/.claude/CLAUDE.md` imports it and adds the Claude-specific rules from
+`dotfiles/claude/CLAUDE.md`. Claude and Orca retain control of
 `~/.claude/settings.json`.
 
 ### `home/common/shell.nix`
