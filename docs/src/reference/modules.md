@@ -109,8 +109,8 @@ Activation stops if `/etc/sudoers` does not include `/etc/sudoers.d`, or if
 ## Home Manager Modules
 
 Activation backs up an unmanaged file before it puts a managed one in its place.
-macOS moves it to the same path under `~/.hm_bkup/`. Linux renames it with the
-suffix `.hm_bak`.
+macOS moves it to the same path under `~/.hm_bkup/` and adds a number to any
+earlier backup there, such as `.~1~`. Linux renames it with the suffix `.hm_bak`.
 
 ### `home/common/default.nix`
 
