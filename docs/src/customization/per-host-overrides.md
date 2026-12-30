@@ -32,7 +32,7 @@ between them with `lib.mkOrder`. A plain list joins the default group.
 | 1100 | Outlook and Teams, from `workMac` |
 | 1200 | Messages |
 | 1300 | Cisco Secure Client, from `workMac` |
-| 1400 | Siri AI and System Settings |
+| 1400 | System Settings |
 
 ```nix
 system.defaults.dock.persistent-apps = lib.mkOrder 1250 [

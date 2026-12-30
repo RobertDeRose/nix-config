@@ -199,10 +199,7 @@ in
             "/System/Applications/Mail.app"
           ]
           (lib.mkOrder 1200 [ "/System/Applications/Messages.app" ])
-          (lib.mkOrder 1400 [
-            "/System/Applications/Siri AI.app"
-            "/System/Applications/System Settings.app"
-          ])
+          (lib.mkOrder 1400 [ "/System/Applications/System Settings.app" ])
         ];
         persistent-others = [
           {
