@@ -1,5 +1,6 @@
 # Cross-platform CLI tools and programs — works on macOS and Linux.
 {
+  config,
   pkgs,
   ...
 }:
@@ -66,8 +67,13 @@
   };
 
   home.file = {
-    # Global Claude Code instructions. Only this file is managed: Claude Code
-    # and Orca rewrite ~/.claude/settings.json, so it stays unmanaged.
+    # Claude imports the same instructions that Codex and Antigravity read
+    # through links.
+    ".agents/AGENTS.md".text = builtins.readFile ../../dotfiles/agents/AGENTS.md;
+    ".codex/AGENTS.md".source =
+      config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/.agents/AGENTS.md";
+    ".gemini/AGENTS.md".source =
+      config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/.agents/AGENTS.md";
     ".claude/CLAUDE.md".text = builtins.readFile ../../dotfiles/claude/CLAUDE.md;
 
     ".hushlogin".text = "";

@@ -79,7 +79,6 @@
 │   │   ├── core.nix               # CLI tools
 │   │   ├── git.nix                # Git and GitHub CLI
 │   │   ├── helix.nix              # Helix editor
-│   │   ├── herdr.nix              # Herdr preferences
 │   │   ├── htop.nix               # htop
 │   │   ├── mise.nix               # mise configuration
 │   │   ├── shell.nix              # Zsh, aliases and prompt icons
@@ -106,9 +105,12 @@
 │       ├── work-mac.nix           # Work tools, SSH hosts and Git identity
 │       └── lab.zsh                # lab
 │
-├── dotfiles/claude/
-│   ├── CLAUDE.md                  # Shared Claude instructions
-│   └── darwin.md                  # macOS additions
+├── dotfiles/
+│   ├── agents/
+│   │   ├── AGENTS.md              # Shared Codex, Antigravity and Claude Code instructions
+│   │   └── darwin.md              # macOS additions
+│   └── claude/
+│       └── CLAUDE.md              # Imports the shared instructions
 │
 ├── files/
 │   ├── scripts/

@@ -11,7 +11,6 @@
     ./git.nix
     ./mise.nix
     ./helix.nix
-    ./herdr.nix
     ./htop.nix
     ./shell.nix
     ./worktrunk.nix

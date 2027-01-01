@@ -109,8 +109,8 @@ Activation stops if `/etc/sudoers` does not include `/etc/sudoers.d`, or if
 ## Home Manager Modules
 
 Activation backs up an unmanaged file before it puts a managed one in its place.
-macOS moves it to the same path under `~/.hm_bkup/`. Linux renames it with the
-suffix `.hm_bak`.
+macOS moves it to the same path under `~/.hm_bkup/` and adds a number to any
+earlier backup there, such as `.~1~`. Linux renames it with the suffix `.hm_bak`.
 
 ### `home/common/default.nix`
 
@@ -125,8 +125,12 @@ Shared tools include `bat`, `eza`, `fzf`, `jq`, `ripgrep`, `yq`, `git-absorb`,
 It installs the [CLI helpers](../customization/shell-and-prompt.md#cli-helpers)
 in `~/.local/bin`.
 
-It writes `~/.claude/CLAUDE.md` from `dotfiles/claude/CLAUDE.md`. macOS also
-appends `dotfiles/claude/darwin.md`. Claude and Orca retain control of
+Edit `dotfiles/agents/AGENTS.md` for global Codex, Antigravity, and Claude Code
+instructions. Home Manager installs it at `~/.agents/AGENTS.md`, appending
+`dotfiles/agents/darwin.md` on macOS. It links `~/.codex/AGENTS.md` and
+`~/.gemini/AGENTS.md` to the shared file. The Claude Code file at
+`~/.claude/CLAUDE.md` only imports it. Put any Claude-specific rules in
+`dotfiles/claude/CLAUDE.md`. Claude and Orca retain control of
 `~/.claude/settings.json`.
 
 ### `home/common/shell.nix`
@@ -154,11 +158,6 @@ Activation sets `skip-commit-generation-prompt` and
 missing. It holds Worktrunk's `config.toml.lock` during the update, so a
 concurrent save by a command that takes the lock is preserved.
 `wt config update` does not take it, so do not run that during a switch.
-
-### `home/common/herdr.nix`
-
-Installs Herdr from nixpkgs and turns off onboarding. Its settings stay writable
-so Herdr can save preferences.
 
 ### `home/common/mise.nix`
 

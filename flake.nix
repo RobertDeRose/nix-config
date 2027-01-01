@@ -210,7 +210,8 @@
                       [ $# -ge 1 ] || exit 0
                       target="$HOME/.hm_bkup/''${1#"$HOME"/}"
                       mkdir -p "$(dirname "$target")"
-                      mv "$1" "$target"
+                      # Keep earlier backups, and never prompt: a prompt stops activation.
+                      ${pkgs.coreutils}/bin/mv -f --backup=numbered -- "$1" "$target"
                     ''}";
                   }
                 )
