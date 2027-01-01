@@ -159,11 +159,6 @@ missing. It holds Worktrunk's `config.toml.lock` during the update, so a
 concurrent save by a command that takes the lock is preserved.
 `wt config update` does not take it, so do not run that during a switch.
 
-### `home/common/herdr.nix`
-
-Installs Herdr from nixpkgs and turns off onboarding. Its settings stay writable
-so Herdr can save preferences.
-
 ### `home/common/mise.nix`
 
 Mise configuration fragments in `~/.config/mise/conf.d/`: host-aware GitHub

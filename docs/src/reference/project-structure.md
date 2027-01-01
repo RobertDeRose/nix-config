@@ -79,7 +79,6 @@
 │   │   ├── core.nix               # CLI tools
 │   │   ├── git.nix                # Git and GitHub CLI
 │   │   ├── helix.nix              # Helix editor
-│   │   ├── herdr.nix              # Herdr preferences
 │   │   ├── htop.nix               # htop
 │   │   ├── mise.nix               # mise configuration
 │   │   ├── shell.nix              # Zsh, aliases and prompt icons
