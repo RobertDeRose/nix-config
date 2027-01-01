@@ -29,6 +29,10 @@ mise run nix:up nixpkgs    # one input
 
 This only changes `flake.lock`. Run `mise run nix:switch` to apply the update.
 
+Linux system packages come from the nixpkgs revision that system-manager is
+tested with. To update them, run `mise run nix:up system-manager`. Other
+packages, including Home Manager's on Linux, come from the `nixpkgs` input.
+
 ## Cleaning Up
 
 ```bash
