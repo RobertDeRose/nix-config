@@ -129,7 +129,7 @@ Edit `dotfiles/agents/AGENTS.md` for global Codex, Antigravity, and Claude Code
 instructions. Home Manager installs it at `~/.agents/AGENTS.md`, appending
 `dotfiles/agents/darwin.md` on macOS. It links `~/.codex/AGENTS.md` and
 `~/.gemini/AGENTS.md` to the shared file. The Claude Code file at
-`~/.claude/CLAUDE.md` imports it and adds the Claude-specific rules from
+`~/.claude/CLAUDE.md` only imports it. Put any Claude-specific rules in
 `dotfiles/claude/CLAUDE.md`. Claude and Orca retain control of
 `~/.claude/settings.json`.
 

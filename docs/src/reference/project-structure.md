@@ -110,7 +110,7 @@
 │   │   ├── AGENTS.md              # Shared Codex, Antigravity and Claude Code instructions
 │   │   └── darwin.md              # macOS additions
 │   └── claude/
-│       └── CLAUDE.md              # Shared import and Claude Code rules
+│       └── CLAUDE.md              # Imports the shared instructions
 │
 ├── files/
 │   ├── scripts/
