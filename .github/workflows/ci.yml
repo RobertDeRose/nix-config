@@ -81,8 +81,7 @@ jobs:
           hosts="$(jq -er 'if length > 0 then .[] else error("No Linux system hosts") end' <<< "$hosts_json")"
 
           while IFS= read -r host; do
-            host_platform_json="$(nix eval --json ".#systemConfigs.\"$host\".config.nixpkgs.hostPlatform")"
-            host_system="$(jq -r 'if type == "string" then . else .system end' <<< "$host_platform_json")"
+            host_system="$(nix eval --raw ".#systemConfigs.\"$host\".system")"
             if [ "$host_system" != "$current_system" ]; then
               echo "==> Skipping systemConfigs.$host ($host_system on $current_system runner)"
               continue
