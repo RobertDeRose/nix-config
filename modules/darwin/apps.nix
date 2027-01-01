@@ -76,6 +76,7 @@
       "stablyai/orca/orca" # Orca agent IDE; bare `orca` is an unrelated Plotly cask
       "pearcleaner"
       "rectangle"
+      "rex-app" # Rex terminal multiplexer; bare `rex` is an unrelated formula
       "t3-code@nightly" # T3 Code, nightly channel
       "zed"
     ];
