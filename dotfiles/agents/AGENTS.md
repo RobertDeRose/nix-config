@@ -15,6 +15,7 @@ Include the details I need to act. Skip filler and repetition.
 - Before creating a branch, run `git fetch origin`, then branch from `origin/<default>`.
 - Commit subjects: 72 characters at most, including ` (#N)` on squash merges. Body lines: 100 at most;
   don't wrap sooner.
+- Don't add co-author or "Generated with" lines for AI tools to commits or pull requests.
 
 ## Code reviews
 
