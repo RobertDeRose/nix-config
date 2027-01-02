@@ -37,10 +37,9 @@
 
     # Provide a default pin for system-manager so all evaluators
     # use lockfile revisions instead of GitHub HEAD lookups.
-    system-manager = {
-      url = "github:numtide/system-manager";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
+    # Don't make it follow nixpkgs. It imports NixOS modules, so a revision it
+    # was not tested with can break Linux hosts.
+    system-manager.url = "github:numtide/system-manager";
   };
 
   outputs =

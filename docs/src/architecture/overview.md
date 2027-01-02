@@ -18,6 +18,8 @@ both system and user changes.
 [system-manager](https://github.com/numtide/system-manager) for system config and
 home-manager as a standalone tool. These are applied separately because system-manager
 is not NixOS -- it manages config files and services on an existing distro.
+system-manager takes its packages from its own nixpkgs revision. See
+[Updating Inputs](../operations/day-to-day.md#updating-inputs).
 
 ## Module Layers
 

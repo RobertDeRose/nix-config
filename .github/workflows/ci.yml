@@ -44,17 +44,11 @@ jobs:
       - name: Check flake evaluates
         run: |
           # nix flake check has known issues with easy-hosts readDir in the
-          # nix store. Use targeted eval instead to validate each output.
+          # nix store. Use targeted eval instead. The build steps check the hosts.
           set -exo pipefail
 
           # Verify flake metadata parses
           nix flake show --json | jq -r 'keys[]'
-
-          # Validate linux configs evaluate (Linux)
-          if [[ "$(uname -s)" == "Linux" ]]; then
-            nix eval --json '.#systemConfigs' --apply builtins.attrNames
-            nix eval --json '.#homeConfigurations' --apply builtins.attrNames
-          fi
 
           # Validate formatter exists for this system
           system="$(nix eval --raw --impure --expr builtins.currentSystem)"
@@ -73,39 +67,23 @@ jobs:
             nix build ".#darwinConfigurations.$host.system" --no-link
           done <<< "$hosts"
 
-      - name: Build Linux system configurations (Linux only)
+      # Every Linux host has both outputs, so one list of hosts covers them.
+      - name: Build Linux configurations (Linux only)
         if: startsWith(matrix.os, 'ubuntu')
         run: |
           current_system="$(nix eval --raw --impure --expr 'builtins.currentSystem')"
           hosts_json="$(nix eval --json '.#systemConfigs' --apply builtins.attrNames)"
-          hosts="$(jq -er 'if length > 0 then .[] else error("No Linux system hosts") end' <<< "$hosts_json")"
+          hosts="$(jq -er 'if length > 0 then .[] else error("No Linux hosts") end' <<< "$hosts_json")"
 
           while IFS= read -r host; do
-            host_platform_json="$(nix eval --json ".#systemConfigs.\"$host\".config.nixpkgs.hostPlatform")"
-            host_system="$(jq -r 'if type == "string" then . else .system end' <<< "$host_platform_json")"
+            host_system="$(nix eval --raw ".#systemConfigs.\"$host\".system")"
             if [ "$host_system" != "$current_system" ]; then
-              echo "==> Skipping systemConfigs.$host ($host_system on $current_system runner)"
+              echo "==> Skipping $host ($host_system on $current_system runner)"
               continue
             fi
 
             echo "==> Building systemConfigs.$host"
             nix build ".#systemConfigs.\"$host\"" --no-link
-          done <<< "$hosts"
-
-      - name: Build Linux home-manager configurations (Linux only)
-        if: startsWith(matrix.os, 'ubuntu')
-        run: |
-          current_system="$(nix eval --raw --impure --expr 'builtins.currentSystem')"
-          hosts_json="$(nix eval --json '.#homeConfigurations' --apply builtins.attrNames)"
-          hosts="$(jq -er 'if length > 0 then .[] else error("No Home Manager hosts") end' <<< "$hosts_json")"
-
-          while IFS= read -r host; do
-            host_system="$(nix eval --raw ".#homeConfigurations.\"$host\".pkgs.stdenv.hostPlatform.system")"
-            if [ "$host_system" != "$current_system" ]; then
-              echo "==> Skipping homeConfigurations.$host ($host_system on $current_system runner)"
-              continue
-            fi
-
             echo "==> Building homeConfigurations.$host.activationPackage"
             nix build ".#homeConfigurations.\"$host\".activationPackage" --no-link
           done <<< "$hosts"
